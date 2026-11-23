@@ -30,6 +30,45 @@ class PdoPlaylistRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /**
+     * Public playlist-to-article associations for artwork photo IDs.
+     * PLAYLISTS owns associations; ARTICLES determines article publication status.
+     * @param int[] $artworkPhotoIds
+     * @return array<int,int[]> artwork photo ID => candidate article IDs
+     */
+    public function findArtworkArticleCandidates(array $artworkPhotoIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $artworkPhotoIds),
+            static fn(int $id): bool => $id > 0)));
+        if (!$ids) return [];
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $sql = "SELECT DISTINCT artwork_photo.photo_library_id AS artwork_photo_id, p.article_id
+                  FROM photo_library artwork_photo
+                  JOIN playlist_items matched ON (
+                       matched.photo_library_id = artwork_photo.photo_library_id
+                       OR EXISTS (
+                           SELECT 1 FROM photo_library design_photo
+                            WHERE design_photo.photo_library_id = matched.photo_library_id
+                              AND design_photo.inspiration_photo_id = artwork_photo.photo_library_id
+                       )
+                  )
+                  JOIN playlists p ON p.playlist_id = matched.playlist_id
+                 WHERE artwork_photo.photo_library_id IN ($placeholders)
+                   AND p.article_id IS NOT NULL AND p.article_id > 0
+                   AND matched.is_active = 1 AND matched.site = 1
+                   AND p.is_active = 1 AND p.is_public = 1 AND p.indexable = 1
+                   AND COALESCE(p.is_retired, 0) = 0
+                 ORDER BY artwork_photo.photo_library_id, p.article_id";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($ids);
+        $result = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(int)$row['artwork_photo_id']][] = (int)$row['article_id'];
+        }
+        return $result;
+    }
+
     /** Public marketing candidates and all selected photo IDs, for artwork-context verification. */
     public function findPublicForArtworkPhoto(int $artworkPhotoId, string $slideFlag): array
     {

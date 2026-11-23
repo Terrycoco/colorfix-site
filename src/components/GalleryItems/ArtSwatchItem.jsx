@@ -32,11 +32,11 @@ export default function ArtSwatchItem({ item }) {
       cropWidth={item?.crop_width}
       cropHeight={item?.crop_height}
       to={
-        artworkId
-          ? inArtGallery
-            ? `/articles/${encodeURIComponent(artworkId)}`
-            : `/inspired-by/${encodeURIComponent(artworkId)}`
-          : undefined
+        inArtGallery && item?.article_id
+          ? `/articles/${encodeURIComponent(item.article_id)}`
+          : artworkId
+            ? `/inspired-by/${encodeURIComponent(artworkId)}`
+            : undefined
       }
       markerId={`art-${artworkId || photoLibraryId}`}
     />

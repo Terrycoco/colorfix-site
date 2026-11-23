@@ -5,6 +5,7 @@ namespace App\ARTWORK\Services;
 
 use App\PHOTOS\Repos\PdoPhotoLibraryRepository;
 use App\ARTWORK\Repos\PdoArtworkRepository;
+use App\ARTICLES\Repos\PdoArticleRepository;
 use App\PALETTES\Services\PaletteService;
 use App\PLAYLISTS\Repos\PdoPlaylistRepository;
 use App\PLAYLISTS\Repos\PdoPlayerExperienceRepository;
@@ -22,7 +23,23 @@ final class ArtworkPageService
     public function listGallery(): array
     {
         $rows = (new PdoArtworkRepository($this->pdo))->listPublicGallery();
-        return array_map(static function (array $row): array {
+        $candidates = (new PdoPlaylistRepository($this->pdo))->findArtworkArticleCandidates(
+            array_map(static fn(array $row): int => (int)$row['photo_library_id'], $rows)
+        );
+        $articles = new PdoArticleRepository($this->pdo);
+        $publishedCache = [];
+        $articleIdsByPhoto = [];
+        foreach ($candidates as $photoId => $articleIds) {
+            $published = [];
+            foreach ($articleIds as $articleId) {
+                if (!array_key_exists($articleId, $publishedCache)) {
+                    $publishedCache[$articleId] = $articles->getPublishedArticle($articleId) !== null;
+                }
+                if ($publishedCache[$articleId]) $published[] = $articleId;
+            }
+            if (count($published) === 1) $articleIdsByPhoto[(int)$photoId] = $published[0];
+        }
+        return array_map(static function (array $row) use ($articleIdsByPhoto): array {
             $path = trim((string)($row['photo_url'] ?? ''));
             $safePath = $path !== '' && !str_starts_with($path, '//')
                 && !preg_match('/^[a-z][a-z0-9+.-]*:/i', $path)
@@ -32,6 +49,7 @@ final class ArtworkPageService
                 'id' => 'art_' . $row['artwork_id'],
                 'item_type' => 'art-swatch',
                 'artwork_id' => (int)$row['artwork_id'],
+                'article_id' => $articleIdsByPhoto[(int)$row['photo_library_id']] ?? null,
                 'photo_library_id' => (int)$row['photo_library_id'],
                 'display_title' => $row['display_title'] ?? '',
                 'official_title' => $row['official_title'] ?? '',
