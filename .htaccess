@@ -1,3 +1,5 @@
+# COLORFIX-DEPLOY-TEST-20261123
+
 # Deny HTTP access to environment files; PHP filesystem access is unchanged.
 <FilesMatch "(?i)^(?:\.env(?:[._-].*)?|.*\.env(?:[._-].*)?)$">
     Require all denied
@@ -46,7 +48,7 @@
   RewriteRule ^playlist/exterior-transformations/?$ /qr [R=302,L,NE,QSA]
   RewriteRule ^playlist/(.+)$ /p/$1 [R=302,L,NE]
   RewriteRule ^playlists/?$ /playlists/index.php [L,QSA]
-  RewriteRule ^articles/([0-9]+)/?$ /article.php?id=$1 [L,QSA]
+  RewriteRule ^articles/([^/]+)/?$ /article.php [L,QSA]
   RewriteRule ^sitemap\.xml$ /sitemap.php [L,QSA]
   # Serve crawler instructions directly, ahead of the SPA fallback.
   RewriteRule ^robots\.txt$ - [L]

@@ -25,6 +25,7 @@ final class PdoRexReservationRepository implements RexReservationRepositoryInter
         'document' => ['project_documents', ['title', 'name', 'subject', 'label']],
         'project_document' => ['project_documents', ['title', 'name', 'subject', 'label']],
         'project' => ['projects', ['title', 'name', 'project_name', 'label']],
+        'article' => ['articles', ['title']],
     ];
 
     public function __construct(private PDO $pdo) {}
@@ -165,6 +166,9 @@ public function deleteByResource(
     int $resourceId,
 ): int {
     $resourceType = trim($resourceType);
+    if ($resourceType === 'article') {
+        throw new RuntimeException('Permanent article reservations cannot be bulk deleted.');
+    }
 
     if ($resourceType === '' || $resourceId <= 0) {
         return 0;
@@ -389,6 +393,9 @@ public function deleteByResource(
 
     public function removeAlias(int $reservationId, string $alias): bool
     {
+        if ($this->findById($reservationId)?->resourceType === 'article') {
+            throw new RuntimeException('Permanent article aliases cannot be removed.');
+        }
         $stmt = $this->pdo->prepare(
             'DELETE FROM rex_aliases
               WHERE reservation_id = :reservation_id
@@ -730,6 +737,11 @@ public function deleteByResource(
     public function deleteREX(
         int $reservationId,
     ): array {
+        if ($this->findById($reservationId)?->resourceType === 'article') {
+            return ['ok' => false, 'reason' => 'permanent_article',
+                'message' => 'Permanent article reservations cannot be deleted.',
+                'reservation_id' => $reservationId];
+        }
         if ($reservationId <= 0) {
             return [
                 'ok' => false,
@@ -987,6 +999,9 @@ public function deleteByResource(
     public function updateDestination(
         RexUpdateDestinationRequest $request,
     ): RexReservation {
+        if ($this->findById($request->reservationId)?->resourceType === 'article') {
+            throw new RuntimeException('Permanent article destination cannot be reassigned.');
+        }
         $experienceKey = $this->resolveExperienceKey(
             $request->experienceKey,
             $request->context,
@@ -1056,6 +1071,9 @@ public function deleteByResource(
         int $reservationId,
         ?int $fallbackRexId,
     ): RexReservation {
+        if ($this->findById($reservationId)?->resourceType === 'article') {
+            throw new RuntimeException('Permanent article reservation cannot be redirected to another resource.');
+        }
         $stmt = $this->pdo->prepare(
             "UPDATE rex_reservations
                 SET fallback_rex_id = :fallback_rex_id,
@@ -1073,6 +1091,9 @@ public function deleteByResource(
 
     public function revoke(int $reservationId): RexReservation
     {
+        if ($this->findById($reservationId)?->resourceType === 'article') {
+            throw new RuntimeException('Permanent article reservation cannot be revoked.');
+        }
         $stmt = $this->pdo->prepare(
             "UPDATE rex_reservations
                 SET status = 'revoked',

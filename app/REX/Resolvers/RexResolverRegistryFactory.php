@@ -36,6 +36,8 @@ $registry->register(
     new DocumentResolver($pdo)
 );
 
+        $registry->register('article', new ArticleResolver($pdo));
+
         return $registry;
     }
 }

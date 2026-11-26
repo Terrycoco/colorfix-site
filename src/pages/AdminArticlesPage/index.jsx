@@ -21,6 +21,7 @@ const emptyArticle = {
   type: "colorfix",
   status: "draft",
   title: "",
+  handle: "",
   dek: "",
   kicker: "",
   hero_inset_asset_id: "",
@@ -178,7 +179,7 @@ export default function AdminArticlesPage() {
       .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim();
     const query = normalize(searchText);
     return query ? articles.filter((item) =>
-      normalize(`${item.title || ""} ${item.slug || ""}`).includes(query)
+      normalize(`${item.handle || ""} ${item.title || ""} ${item.slug || ""}`).includes(query)
     ) : articles;
   }, [articles, searchText]);
 
@@ -237,6 +238,7 @@ export default function AdminArticlesPage() {
         type: item.type || "colorfix",
         status: item.status || "draft",
         title: item.title || "",
+        handle: item.handle || "",
         dek: item.dek || "",
         kicker: item.kicker || "",
         hero_inset_asset_id: item.hero_inset_asset_id || "",
@@ -568,6 +570,7 @@ export default function AdminArticlesPage() {
       id: article.id || null,
       type: article.type || "colorfix",
       title: article.title || "",
+      handle: (article.handle || "").trim(),
       dek: article.dek || "",
       kicker: article.kicker || "",
       hero_inset_asset_id: article.hero_inset_asset_id ? Number(article.hero_inset_asset_id) : null,
@@ -637,8 +640,8 @@ export default function AdminArticlesPage() {
                   <AdminObjectListItem
                     key={item.id}
                     id={item.id}
-                    title={item.title || "Untitled article"}
-                    meta={[`${item.type || "—"} · ${item.status === "published" ? "Published" : "Draft"}`]}
+                    title={item.handle || item.title || "Untitled article"}
+                    meta={[...(item.handle ? [item.title || "Untitled article"] : []), `${item.type || "—"} · ${item.status === "published" ? "Published" : "Draft"}`]}
                     selected={showEditor && String(form.id) === String(item.id)}
                     onSelect={() => loadArticle(item.id)}
                   />
@@ -677,6 +680,16 @@ export default function AdminArticlesPage() {
               <div className="admin-articles__editor-content">
                 <AdminPanel title="Article details">
                   <div className="admin-articles__grid">
+            <label>
+              Handle (internal)
+              <input
+                type="text"
+                maxLength={100}
+                value={form.handle || ""}
+                onChange={(e) => setForm((prev) => ({ ...prev, handle: e.target.value }))}
+                placeholder="e.g. Holbein — Hermann von Wedigh"
+              />
+            </label>
             <label>
               Title
             <input

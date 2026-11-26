@@ -32,7 +32,7 @@ final class ArticleListingService
                 'kicker' => (string)($article['kicker'] ?? ''),
                 'dek' => (string)($article['dek'] ?? ''),
                 'published_at' => $article['published_at'] ?: null,
-                'url' => '/articles/' . (int)$article['id'],
+                'url' => '/articles/' . rawurlencode((string)$article['slug']),
                 'thumbnail_url' => $photo ? PhotoDeliveryService::url($photoId, (string)$photo['rel_path'], 640, 'swatch') : null,
             ];
         }, $articles);
@@ -83,7 +83,7 @@ final class ArticleListingService
             'kicker' => (string)($article['kicker'] ?? ''),
             'dek' => (string)($article['dek'] ?? ''),
             'published_at' => $article['published_at'] ?: null,
-            'url' => '/articles/' . (int)$article['id'],
+            'url' => '/articles/' . rawurlencode((string)$article['slug']),
             'images' => $images,
         ];
     }

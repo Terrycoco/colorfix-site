@@ -53,6 +53,7 @@ Paths in this table are relative to `app/REX/`.
 | `Resolvers/RexResolverRegistry.php`, `RexResolverRegistryFactory.php` | Resolver registration/lookup and PDO-based composition of the five current resolvers. |
 | `Resolvers/PlaylistExperienceResolver.php`, `PlaylistThumbsResolver.php`, `ViewerResolver.php`, `RouteResolver.php`, `DocumentResolver.php` | Destination adapters detailed in section 4. |
 | `Resources/RexRouteCatalog.php` | Fixed numbered site-route catalog, currently Home and Digital Business Card. |
+| `Services/RexPublicUrlService.php` | Read-only permanent public URL lookup for owning departments and consumers, based on existing REX aliases/reservations. |
 | `Services/RexTokenGenerator.php`, `RexReserver.php`, `RexResolver.php`, `RexReservationRelationships.php` | Token allocation, creation validation, central resolution/fallback, graph validation/traversal and relative public URL formatting. |
 | `Services/RexPlaylistExperienceSyncService.php` | Canonical multi-experience desired-graph inspection/reconciliation. |
 | `Services/RexPlaylistAudit.php`, `RexPlaylistLinker.php` | Older Public-only audit and incremental repair path. |
@@ -119,6 +120,8 @@ All URLs below are under `/api/v2/admin/rex/`. Every routable file listed includ
 No repository frontend caller was established for the REX update/revoke/reactivate, generic graph mutation/traversal, or older audit/sync URLs. Similarly named endpoints in other departments are not evidence of REX callers. Existence plus SYSTEM guard establishes reachability, not usage or permission to remove them.
 
 ### Service-level interfaces for internal callers
+
+- `RexPublicUrlService(PDO)::getPublicUrl(string $resourceType,int $resourceId,?string $experience=null): ?string` is the REX-owned lookup for existing public URLs. For articles it prefers a registered `/articles/...` alias; for playlists it defaults to an existing `public` playlist-experience token. Returns `null` if absent, does not create reservations, and does not guarantee the owning resource is published. Callers should not synthesize slugs/tokens themselves. Multiple non-playlist active identities raise an exception rather than silently picking one.
 
 Types below are in `App\REX\DTO` unless qualified otherwise. These implemented interfaces are callable internally; an HTTP route is published only where mapped above.
 
@@ -340,3 +343,9 @@ Playlist Experience and Playlist Thumbs share metadata use PLAYLISTS' `PdoPlayli
 ## Published article sitemap composition (2026-11-21)
 
 `RexSitemapService::urls()` now includes ARTICLES-owned `PdoArticleRepository::publishedIds()` as canonical `/articles/{id}` URLs. `siteUrls()` discards ANA-derived article-detail paths so stale registrations cannot reintroduce drafts. REX token eligibility remains unchanged. Publication state is queried on each sitemap request; ARTICLES owns transitions. Verified with isolated publication and existing RexSitemap tests. No production changes.
+
+## Article permalink contract (2026-11-23)
+
+`Services/RexArticleAliases::ensure(int $articleId,string $slug,string $title): string` reserves or reuses one active `resolver_key=article`, `resource_type=article` reservation and registers immutable `articles/{slug}` aliases, inside the caller's PDO transaction if present. ARTICLES locks its row before calling; existing aliases must remain mapped to the same article. The method rejects collision/malformed or numeric slugs. `publishedArticleId(string $slug): ?int` resolves registered aliases only for published articles. `Resolvers/ArticleResolver` validates published destination through ARTICLES and returns a redirect to its current canonical article slug. Public `/t/{token}` thus reaches the current canonical article URL. Aliases use the ARTICLES public HTML entry point (not a new RX article renderer), and the public article alias API permits SPA navigation. Published article slugs are canonical; legacy numeric URLs remain live. No new general-purpose alias HTTP API has been introduced.
+
+`PdoRexReservationRepository` now refuses generic removal, revocation, deletion, destination reassignment and fallback reassignment of article reservations; other resource types retain previous behavior. One-time SQL backfill `register_existing_article_aliases.sql` registers previously published ARTICLES rows; it is rerunnable and reports unresolved conflicts without reassigning existing aliases. Sitemap uses registered article slugs and retains numeric fallbacks for unmigrated rows. Confirm live unique alias index and run the migration before linking publicly to new aliases. These protections apply to the PHP application operations; direct privileged database modifications remain outside the application contract.

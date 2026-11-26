@@ -79,11 +79,12 @@ export const adminMenuItems = [
     items: [
       { label: "Errors", href: "/admin/err"},
       { label: "Article Editor", href: "/admin/articles" },
+      { label: "MARK", href: "/admin/mark" },
       { label: "Gallery Builder", href: "/admin/sql" },
       { label: "Gallery Items", href: "/admin/items" },
       { label: "Ideas / To-Dos", href: "/admin/ideas" },
       { label: "Photo Audit", href: "/admin/photo-library-tools" },
-      { label: "Marketing", href: "/admin/marketing" },
+  
     ],
   },
 ];

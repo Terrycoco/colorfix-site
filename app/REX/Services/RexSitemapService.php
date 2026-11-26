@@ -52,10 +52,21 @@ SQL)->fetchAll(PDO::FETCH_COLUMN);
 
     public function urls(): array
     {
-        $urls = array_merge($this->siteUrls(), array_map(
-            static fn(int $id) => self::ORIGIN . '/articles/' . $id,
-            (new PdoArticleRepository($this->pdo))->publishedIds()
-        ));
+        $urls = $this->siteUrls();
+        $articleRepo = new PdoArticleRepository($this->pdo);
+        $aliases = new \App\REX\Services\RexArticleAliases($this->pdo);
+        foreach ($articleRepo->publishedIds() as $id) {
+            $article = $articleRepo->getPublishedArticle($id);
+            $slug = (string)($article['slug'] ?? '');
+            try {
+                $resolvedId = $slug !== '' ? $aliases->publishedArticleId($slug) : null;
+            } catch (\DomainException $e) {
+                $resolvedId = null;
+            }
+            $urls[] = self::ORIGIN . ($resolvedId === $id
+                ? '/articles/' . rawurlencode($slug)
+                : '/articles/' . $id); // Legacy article not migrated yet.
+        }
         $resolver = new RexResolver(
             new PdoRexReservationRepository($this->pdo),
             RexResolverRegistryFactory::build($this->pdo)

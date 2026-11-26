@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace App\PUB\Analyze;
 
+use App\MARK\Repos\PdoMarkAnalysisRepository;
+use App\MARK\Repos\PdoMarkMatrixRepository;
+use App\MARK\Services\MarkPubService;
 use App\PUB\Analyze\Pinterest\BeforeAfterVideoAnalyzer;
 use App\PUB\Analyze\Pinterest\CompositeAnalyzer;
 use App\PUB\Analyze\Pinterest\IdeaAnalyzer;
@@ -126,6 +129,24 @@ final class AnalyzeManager implements PubComManagerContract
         );
     }
 
+
+    /**
+     * Discover MARK analysis choices without starting a PUB run.
+     * The MARK service is the only permitted owner-facing interface.
+     *
+     * @return list<array{analysis_type:string,source_mode:string,article_id:int,playlist_id:int}>
+     */
+    public function availableMarkAnalyses(string $sourceType, int $sourceId): array
+    {
+        if (strtolower(trim($sourceType)) !== 'playlist' || $sourceId <= 0) {
+            return [];
+        }
+
+        return (new MarkPubService(
+            new PdoMarkAnalysisRepository($this->pdo),
+            new PdoMarkMatrixRepository($this->pdo)
+        ))->listAvailableForPlaylist($sourceId);
+    }
 
     /**
      * Run the complete ANALYZE department against one source.

@@ -609,9 +609,39 @@ export default function PubAnalyzeStage({
     }
 
 
-    setAnalyzing(
-      true
-    );
+    // Check MARK before clearing the current workbench or starting a run.
+    // A declined MARK offer explicitly chooses the legacy analysis path.
+    setAnalyzing(true);
+    let analysisMode = "regular";
+    try {
+      const availabilityResponse = await fetch(ANALYZE_URL, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mark_availability",
+          source_type: "playlist",
+          source_id: id,
+        }),
+      });
+      const availability = await availabilityResponse.json();
+      if (!availabilityResponse.ok || !availability?.ok) {
+        throw new Error(availability?.error || "Could not check MARK analysis availability.");
+      }
+      if (availability.has_mark_analysis) {
+        const useMark = await dialog.confirm({
+          title: "MARK Analysis Available",
+          message: "This playlist has a saved MARK analysis. Use its recommendations, or run the regular analysis?",
+          confirmLabel: "Use MARK Analysis",
+          cancelLabel: "Regular Analysis",
+        });
+        analysisMode = useMark ? "mark" : "regular";
+      }
+    } catch (err) {
+      setError(err?.message || "Could not check MARK analysis availability.");
+      setAnalyzing(false);
+      return;
+    }
 
     onCreateMessage?.(
       ""
@@ -672,6 +702,8 @@ export default function PubAnalyzeStage({
                   "playlist",
                 source_id:
                   id,
+                analysis_mode:
+                  analysisMode,
               }),
           }
         );

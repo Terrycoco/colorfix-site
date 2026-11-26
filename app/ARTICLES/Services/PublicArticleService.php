@@ -30,6 +30,12 @@ class PublicArticleService
         $sections = $repo->listSections($id);
         $tags = $repo->getArticleTags($id);
         $photoMap = $this->loadPhotos($article, $sections);
+        // The displayed caption comes from the PHOTOS-owned description, not article_sections.caption.
+        foreach ($sections as &$section) {
+            $photoId = (int)($section['asset_id'] ?? 0);
+            if ($photoId > 0) $section['caption'] = $photoMap[$photoId]['caption'] ?? '';
+        }
+        unset($section);
 
         $hero = $this->photoFor($photoMap, $article['hero_asset_id'] ?? null);
         $heroInset = $this->photoFor($photoMap, $article['hero_inset_asset_id'] ?? null);
@@ -84,8 +90,11 @@ class PublicArticleService
         $stmt->execute($ids);
 
         $map = [];
+        $editorial = (new \App\PHOTOS\Services\PhotoEditorialService($this->pdo))->getMany($ids);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $photoId = (int)$row['photo_library_id'];
+            $description = trim((string)($editorial[$photoId]['photo_description'] ?? ''));
+            $caption = $description !== '' ? $description : (string)($row['alt_text'] ?? '');
             // Only PHOTOS may issue delivery URLs. A signed URL is needed for
             // artwork/photos that are usable in an article but not public gallery items.
             // Both painting placements consume the SAME 960px URL (one browser request).
@@ -98,7 +107,8 @@ class PublicArticleService
                 'photo_library_id' => $photoId,
                 'rel_path' => $row['rel_path'],
                 'title' => $row['title'],
-                'alt_text' => $row['alt_text'],
+                'caption' => $caption,
+                'alt_text' => $caption,
                 'updated_at' => $row['updated_at'] ?? null,
                 'optimized_urls' => $optimized,
             ];

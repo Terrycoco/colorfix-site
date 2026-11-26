@@ -5,6 +5,7 @@ use App\ARTICLES\Services\PublicArticleService;
 use App\ARTICLES\Services\ArticleHtmlService;
 use App\SYSTEM\Services\AdminAuthService;
 use PDO;
+use App\REX\Services\RexArticleAliases;
 use Throwable;
 final class ArticlePageEndpoint
 {
@@ -14,8 +15,14 @@ final class ArticlePageEndpoint
         header('Cache-Control: private, no-store');
         try {
             $id = (int)($_GET['id'] ?? 0);
-            if (preg_match('~^/articles/([0-9]+)/?$~', (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), $match)) {
-                $id = (int)$match[1];
+            $pathInfo = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+            if (preg_match('~^/articles/([^/]+)/?$~', $pathInfo, $match)) {
+                $segment = rawurldecode($match[1]);
+                if (ctype_digit($segment)) {
+                    $id = (int)$segment; // Permanent legacy numeric compatibility.
+                } else {
+                    $id = (new RexArticleAliases($pdo))->publishedArticleId($segment) ?? 0;
+                }
             }
             $admin = AdminAuthService::fromPdo($pdo)->currentUser(true) !== null;
             $result = (new PublicArticleService($pdo))->get($id, $admin);

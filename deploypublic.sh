@@ -12,8 +12,7 @@ REMOTE_PATH="public_html/colorfix"
 
 deploy_ssh "mkdir -p '$REMOTE_PATH/playlists'"
 deploy_ssh "mkdir -p '$REMOTE_PATH/public/fonts'"
-
-deploy_rsync -avz \
+deploy_rsync -avz --chmod=F644 \
   -e "$RSYNC_SSH" \
   .htaccess sitemap.php playlist-share.php oauth-google.php qr.php card.php pv.php t.php "$REMOTE_TARGET:$REMOTE_PATH/"
 

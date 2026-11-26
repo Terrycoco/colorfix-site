@@ -96,6 +96,8 @@ Paths in this section are relative to `app/PUB/`. Grouped entries enumerate the 
 
 ### Implemented product routes
 
+The Analyze endpoint also accepts `action: "mark_availability"` (source_type/source_id), returning `has_mark_analysis` and `mark_analyses` without opening a PUB run. Normal Analyze remains the default (`action: "analyze"`, `analysis_mode: "regular"`). An explicit `analysis_mode: "mark"` currently fails closed rather than accidentally creating legacy proposals; MARK-directed Sous Chef integration and the front-end selection dialog are not in this delivery.
+
 `PubContract::marketRun('playlist')` and `AnalyzeManager` currently support playlist sources. This does not imply arbitrary source types can be published merely because a repository has generic `source_type` columns.
 
 | Analysis output | Stored asset type | Creator key | Active production |
@@ -168,6 +170,7 @@ Names below are relative to `App\PUB`. Managers construct with `(PDO $pdo, strin
 | Interface | Inputs, outputs and failure behavior |
 | --- | --- |
 | `Analyze\AnalyzeManager::analyze(string $sourceType, int $sourceId): array` | Prepared playlist → run/Boxes/matches and skipped/failed summaries. Invalid source/identity throws; individual specialists can fail without cancelling other lines. |
+| `Analyze\AnalyzeManager::availableMarkAnalyses(string $sourceType, int $sourceId): array` | Read-only MARK discovery via `MARK\Services\MarkPubService`, never direct MARK tables. For valid playlists returns saved analysis identity choices; otherwise empty. |
 | `Create\CreateManager::processBatch(array $orders, array\|string $existingPolicy = 'check'): array` | New Boxes or existing-asset orders → warning or created/queued/failed outcome. `createBatch(array $boxes, array\|string $existingPolicy = 'check'): array` delegates. |
 | `Create\CreateManager::recreate(int $pubAssetId): array` | Replays filed ingredients after preflight/stage checks; returns synchronous or queued outcome, or throws. |
 | `Create\CreateManager::settleVideoJob(int $jobId, string $status, ?string $outputRelPath = null, ?int $outputFileSizeBytes = null, ?string $errorMessage = null): array` | Promotes completed output or records failure; terminal jobs return already-settled behavior. Creator/asset/path mismatches fail. |

@@ -31,7 +31,7 @@ final class ArticleLinkService
             foreach (['title', 'dek'] as $key) {
                 if (empty($params[$key]) && !empty($article[$key])) $params[$key] = $article[$key];
             }
-            if ($url === '') $params['url'] = '/articles/' . $id;
+            if ($url === '') $params['url'] = '/articles/' . rawurlencode((string)$article['slug']);
             $cta['params'] = json_encode($params, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         }
         unset($cta);

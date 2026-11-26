@@ -50,7 +50,17 @@ export default function ArticlePage() {
       setItem(null);
       try {
         if (!id) throw new Error("Missing article ID.");
-        const qs = new URLSearchParams({ id: String(id), _: String(Date.now()) });
+        let resolvedId = String(id);
+        if (!/^\d+$/.test(resolvedId)) {
+          const aliasResponse = await fetch(`${API_FOLDER}/v2/articles/alias.php?slug=${encodeURIComponent(resolvedId)}`, {
+            credentials: "include", signal: controller.signal,
+          });
+          if (!aliasResponse.ok) throw new Error(`Article alias request failed (HTTP ${aliasResponse.status}).`);
+          const aliasResult = await aliasResponse.json();
+          if (!aliasResult.ok || !aliasResult.article_id) throw new Error("Article alias not found.");
+          resolvedId = String(aliasResult.article_id);
+        }
+        const qs = new URLSearchParams({ id: resolvedId, _: String(Date.now()) });
         if (adminPreview) qs.set("admin", "1");
         const response = await fetch(`${GET_URL}?${qs}`, {
           credentials: "include",

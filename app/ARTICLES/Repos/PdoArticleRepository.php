@@ -9,6 +9,9 @@ class PdoArticleRepository
 {
     public function __construct(private PDO $pdo) {}
 
+    /** Internal ARTICLES service coordination; the repository retains ownership of article SQL. */
+    public function connection(): PDO { return $this->pdo; }
+
     public function publishedIds(): array
     {
         return array_map('intval', $this->pdo->query("SELECT id FROM articles WHERE status = 'published' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
@@ -40,14 +43,15 @@ class PdoArticleRepository
     public function createArticle(array $data): int
     {
         $sql = "INSERT INTO articles
-                (type, status, title, kicker, dek, slug, meta_description, hero_asset_id, hero_inset_asset_id, hero_inset_positions, hero_mobile_asset_id, cta_overrides, featured, published_at, created_at, updated_at)
+                (type, status, title, handle, kicker, dek, slug, meta_description, hero_asset_id, hero_inset_asset_id, hero_inset_positions, hero_mobile_asset_id, cta_overrides, featured, published_at, created_at, updated_at)
                 VALUES
-                (:type, :status, :title, :kicker, :dek, :slug, :meta_description, :hero_asset_id, :hero_inset_asset_id, :hero_inset_positions, :hero_mobile_asset_id, :cta_overrides, :featured, :published_at, NOW(), NOW())";
+                (:type, :status, :title, :handle, :kicker, :dek, :slug, :meta_description, :hero_asset_id, :hero_inset_asset_id, :hero_inset_positions, :hero_mobile_asset_id, :cta_overrides, :featured, :published_at, NOW(), NOW())";
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute([
             ':type' => $data['type'],
             ':status' => 'draft',
             ':title' => $data['title'],
+            ':handle' => $data['handle'] ?? null,
             ':kicker' => $data['kicker'] ?? null,
             ':dek' => $data['dek'] ?? null,
             ':slug' => $data['slug'],
@@ -69,6 +73,7 @@ class PdoArticleRepository
         $allowed = [
             'type',
             'title',
+            'handle',
             'kicker',
             'dek',
             'slug',
@@ -144,7 +149,7 @@ class PdoArticleRepository
             $params[':status'] = $filters['status'];
         }
         if (!empty($filters['q'])) {
-            $where[] = "(a.title LIKE :q OR a.slug LIKE :q)";
+            $where[] = "(a.handle LIKE :q OR a.title LIKE :q OR a.slug LIKE :q)";
             $params[':q'] = '%' . $filters['q'] . '%';
         }
 

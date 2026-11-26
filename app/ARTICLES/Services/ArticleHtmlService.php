@@ -12,7 +12,7 @@ final class ArticleHtmlService
         $public = $article && ($article['status'] ?? '') === 'published' && !$preview;
         $title = $article ? (string)$article['title'] : 'Article unavailable';
         $description = $article ? trim(strip_tags((string)(($article['meta_description'] ?? '') ?: (($article['dek'] ?? '') ?: $title)))) : '';
-        $canonical = $public ? self::ORIGIN . '/articles/' . (int)$article['id'] : '';
+        $canonical = $public ? self::ORIGIN . '/articles/' . rawurlencode((string)$article['slug']) : '';
         $image = $public ? ($item['hero']['optimized_urls']['1600'] ?? '') : '';
         // PHOTOS response uses optimized_urls; omit a missing authorized image.
         if ($image !== '' && str_starts_with($image, '/')) $image = self::ORIGIN . $image;

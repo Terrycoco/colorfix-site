@@ -5,6 +5,7 @@ namespace App\ARTICLES\Services;
 
 use App\ARTICLES\Repos\PdoArticleRepository;
 use InvalidArgumentException;
+use App\REX\Services\RexArticleAliases;
 
 class ArticleService
 {
@@ -27,6 +28,10 @@ class ArticleService
     public function saveArticle(array $payload): int
     {
         $title = trim((string)($payload['title'] ?? ''));
+        $handle = trim((string)($payload['handle'] ?? ''));
+        if (mb_strlen($handle, 'UTF-8') > 100) {
+            throw new InvalidArgumentException('handle must be 100 characters or fewer');
+        }
         $slug = trim((string)($payload['slug'] ?? ''));
         if ($title === '' || $slug === '') {
             throw new InvalidArgumentException('title and slug required');
@@ -36,6 +41,7 @@ class ArticleService
         $data = [
             'type' => trim((string)($payload['type'] ?? 'colorfix')) ?: 'colorfix',
             'title' => $title,
+            'handle' => $handle !== '' ? $handle : null,
             'kicker' => $payload['kicker'] ?? null,
             'dek' => $payload['dek'] ?? null,
             'slug' => $slug,
@@ -49,7 +55,21 @@ class ArticleService
         ];
 
         if ($articleId > 0) {
-            $this->repo->updateArticle($articleId, $data);
+            $pdo = $this->repo->connection();
+            $owns = !$pdo->inTransaction();
+            if ($owns) $pdo->beginTransaction();
+            try {
+                $prior = $this->repo->lockArticle($articleId);
+                if (!$prior) throw new InvalidArgumentException('Article not found');
+                if (($prior['status'] ?? '') === 'published') {
+                    (new RexArticleAliases($pdo))->ensure($articleId, $slug, $title);
+                }
+                $this->repo->updateArticle($articleId, $data);
+                if ($owns) $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+                throw $e;
+            }
         } else {
             $articleId = $this->repo->createArticle($data);
         }

@@ -75,6 +75,33 @@ final class AnalyzeEndpoint
                 $projectRoot
             );
 
+            /* Preflight for the Analyze UI: no pub_run and no asset creation. */
+            $action = strtolower(trim((string)($data['action'] ?? 'analyze')));
+            if ($action === 'mark_availability') {
+                $available = $manager->availableMarkAnalyses($sourceType, $sourceId);
+                self::sendJson(200, [
+                    'ok' => true,
+                    'source_type' => $sourceType,
+                    'source_id' => $sourceId,
+                    'has_mark_analysis' => $available !== [],
+                    'mark_analyses' => $available,
+                ]);
+                return;
+            }
+            if ($action !== 'analyze') {
+                throw new RuntimeException('Unsupported Analyze action.');
+            }
+
+            /* Fail closed: MARK requests cannot accidentally run legacy analysis. */
+            $mode = strtolower(trim((string)($data['analysis_mode'] ?? 'regular')));
+            if ($mode !== 'regular') {
+                throw new RuntimeException(
+                    $mode === 'mark'
+                        ? 'MARK-directed Sous Chef analysis is not yet registered. No regular analysis was run.'
+                        : 'Unsupported analysis_mode.'
+                );
+            }
+
             $result = $manager->analyze(
                 $sourceType,
                 $sourceId
