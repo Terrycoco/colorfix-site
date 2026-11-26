@@ -68,6 +68,7 @@ export default function PlaylistSlideEditor({
   saveError = "",
   onUpdate,
   onPickPhoto,
+  onEditPhotoEditorial,
   onUploadPhoto,
   onConfirmReplacePhoto,
   onClearPhoto,
@@ -312,6 +313,15 @@ export default function PlaylistSlideEditor({
                 style={{ width: "100%" }}
               >
                 Picker
+              </AdminButton>
+              <AdminButton
+                type="button"
+                variant="secondary"
+                disabled={!photoId}
+                onClick={onEditPhotoEditorial}
+                style={{ width: "100%" }}
+              >
+                Photo Editorial
               </AdminButton>
               <AdminButton
                 type="button"

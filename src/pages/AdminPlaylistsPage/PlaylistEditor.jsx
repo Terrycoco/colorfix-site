@@ -3586,20 +3586,6 @@ const PlaylistEditor = forwardRef(function PlaylistEditor(
                             }
 
                             drawer={{
-                              actions: ({ item, closing }) => {
-                                const liveItem = items.find(row => row._clientKey === item._clientKey);
-                                const photoId = getPhotoLibraryId(liveItem);
-                                return (
-                                  <button type="button" className="admin-button admin-button--secondary"
-                                    disabled={!photoId || closing}
-                                    onClick={() => setEditorialPhoto({
-                                      id: photoId,
-                                      url: getItemPhotoThumb(liveItem, photoThumbs),
-                                    })}>
-                                    Photo Editorial
-                                  </button>
-                                );
-                              },
                               title:
                                 (item) =>
                                   `Slide ${
@@ -3764,6 +3750,14 @@ const PlaylistEditor = forwardRef(function PlaylistEditor(
                                             ._clientKey
                                         )
                                       }
+                                      onEditPhotoEditorial={() => {
+                                        const photoId = getPhotoLibraryId(liveItem);
+                                        if (!photoId) return;
+                                        setEditorialPhoto({
+                                          id: photoId,
+                                          url: getItemPhotoThumb(liveItem, photoThumbs),
+                                        });
+                                      }}
 
                                       onConfirmReplacePhoto={() => confirmPhotoReplacement(getPhotoLibraryId(liveItem))}
                                       onUploadPhoto={(photo) =>
