@@ -1,4 +1,4 @@
-UPDATED: 2026-11-23 10:27:38 PST
+UPDATED: 2026-11-26 11:44:37 PST
 
 # PLAYLISTS — Department Manifest
 
@@ -126,3 +126,11 @@ Dependencies include PHOTOS delivery/reference services, PALETTES PV services an
 Existing regression evidence to use for future changes: `api/tests/ArtworkPlaylistTest.php`, `ArtworkCtaTest.php`, `PlayerExperienceServiceTest.php`, `ShowcaseExperienceTest.php`, `PlaylistSetExperienceTest.php`, `PlaylistThumbsResolverTest.php`, `PlaylistCoverShareTitleTest.php`, `PlaylistViewerTargetsTest.php`, `ProjectPhotosPlaylistTest.php`, `SASPlaylistTest.php`; `scripts/test-playlist-editorial-type.php`, `test-pub-photo-collection.php`, and player/admin browser checks. These filenames identify available checks, not a claim that they certify current production. Future validation should cover ambiguity, publication eligibility, ordering/replacement, missing/inactive experiences, PHOTOS/PV references, protected deletion and transaction rollback.
 
 Previously implemented behavior retained in this contract: optional editorial_type metadata support; artwork association discovery; manager-coordinated REX sync/deletion; publication-safe article CTA hydration. Proposed work above remains unimplemented by this audit.
+
+## Article association service window
+
+`Managers\PlaylistManager(PDO $pdo)::linkedArticleForUpdate(int $playlistId): ?int` requires an active caller transaction, locks the existing playlist row and returns its `article_id` or null; absent playlist raises `OutOfBoundsException`. `associateArticle(int $playlistId, int $articleId): void` requires the same transaction, links only when empty or already linked to that ID, and raises `DomainException` for conflicting associations. The caller owns commit/rollback. `getAdminPlaylist()` includes the existing `playlist.article_id` field. ARTICLES may use this window for coordinated saves; PLAYLISTS owns the association.
+
+## Article source association (public service window)
+
+`Managers\PlaylistManager(PDO $pdo)::sourcePlaylistForArticle(int $articleId): ?int` returns one linked playlist ID or null; throws `DomainException` on multiple links. `setArticleSource(int $articleId, ?int $playlistId): void` changes/clears an optional article source, requires an active caller-owned transaction, rejects a playlist associated with another article and multiple existing links. Uses `playlists.article_id`; does not alter editorial content. Other departments must use this manager for association writes.

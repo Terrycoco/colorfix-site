@@ -33,6 +33,64 @@ final class PlaylistManager
     }
 
     /**
+     * Associate a source playlist with its saved article, without stealing an existing link.
+     * Transaction must be held by the caller; this operation does not commit.
+     * An existing link to the same article is accepted (idempotent).
+     */
+    public function associateArticle(int $playlistId, int $articleId): void
+    {
+        if ($playlistId <= 0 || $articleId <= 0) {
+            throw new InvalidArgumentException('Valid playlist and article IDs are required.');
+        }
+        $linked = $this->playlists->lockArticleAssociation($playlistId);
+        if ($linked !== null && $linked !== $articleId) {
+            throw new \DomainException('This playlist already belongs to another article. Open it before overwriting.');
+        }
+        if ($linked === null) {
+            $this->playlists->setArticleAssociation($playlistId, $articleId);
+        }
+    }
+
+    /** For article-save coordination: lock and inspect existing association first. */
+    public function linkedArticleForUpdate(int $playlistId): ?int
+    {
+        if ($playlistId <= 0) throw new InvalidArgumentException('Valid playlist ID required.');
+        return $this->playlists->lockArticleAssociation($playlistId);
+    }
+
+    /** Return the sole source playlist ID for one article, or null if unlinked. */
+    public function sourcePlaylistForArticle(int $articleId): ?int
+    {
+        if ($articleId <= 0) throw new InvalidArgumentException('Valid article ID required.');
+        $rows = $this->playlists->findArticleSources($articleId);
+        if (count($rows) > 1) throw new \DomainException('Article is linked to multiple playlists; manual repair required.');
+        return $rows ? (int)$rows[0]['playlist_id'] : null;
+    }
+
+    /**
+     * Change or remove article's optional playlist relationship.
+     * Requires caller-held transaction. Never changes article copy or deletes records.
+     */
+    public function setArticleSource(int $articleId, ?int $playlistId): void
+    {
+        if ($articleId <= 0 || ($playlistId !== null && $playlistId <= 0)) {
+            throw new InvalidArgumentException('Invalid article or playlist ID.');
+        }
+        $existing = $this->playlists->lockArticleSources($articleId);
+        if (count($existing) > 1) throw new \DomainException('Article has multiple source playlists; resolve manually.');
+        $priorId = $existing[0] ?? null;
+        if ($priorId === $playlistId) return;
+        if ($playlistId !== null) {
+            $linked = $this->playlists->lockArticleAssociation($playlistId);
+            if ($linked !== null && $linked !== $articleId) {
+                throw new \DomainException('Selected playlist is already linked to another article.');
+            }
+        }
+        if ($priorId !== null) $this->playlists->clearArticleAssociation($priorId, $articleId);
+        if ($playlistId !== null) $this->playlists->setArticleAssociation($playlistId, $articleId);
+    }
+
+    /**
      * @return array<int, array<string, mixed>>
      */
     public function listAdminPlaylists(): array

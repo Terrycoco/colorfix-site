@@ -641,3 +641,7 @@
   .admin-articles .admin-articles__cta-grid { grid-template-columns: 1fr; }
   .admin-articles .admin-articles__editor-content { padding: 8px 0 24px; }
 }
+
+
+.admin-articles__source-playlist { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.admin-articles__source-help { flex-basis: 100%; font-size: 12px; opacity: .75; }

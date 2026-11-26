@@ -21,6 +21,60 @@ use PDO;
 class PdoPlaylistRepository
 
 {
+    /**
+     * Lock this playlist's article association for coordinated article-save transactions.
+     * Caller must hold a transaction on the same PDO connection.
+     * @return int|null linked article ID, or null when unlinked
+     */
+    public function lockArticleAssociation(int $playlistId): ?int
+    {
+        if ($playlistId <= 0 || !$this->pdo->inTransaction()) {
+            throw new \LogicException('A positive playlist ID and active transaction are required.');
+        }
+        $sql = 'SELECT article_id FROM playlists WHERE playlist_id = ?';
+        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') $sql .= ' FOR UPDATE';
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([$playlistId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) throw new \OutOfBoundsException('Playlist not found.');
+        $id = (int)($row['article_id'] ?? 0);
+        return $id > 0 ? $id : null;
+    }
+
+    /** Write a validated association while its row is locked in the same transaction. */
+    public function setArticleAssociation(int $playlistId, int $articleId): void
+    {
+        if ($playlistId <= 0 || $articleId <= 0 || !$this->pdo->inTransaction()) {
+            throw new \LogicException('Article association requires positive IDs and an active transaction.');
+        }
+        $this->pdo->prepare('UPDATE playlists SET article_id = ? WHERE playlist_id = ?')
+            ->execute([$articleId, $playlistId]);
+    }
+
+    /** Lock all source playlists currently referencing an article. Caller owns transaction. */
+    public function lockArticleSources(int $articleId): array
+    {
+        if ($articleId <= 0 || !$this->pdo->inTransaction()) {
+            throw new \LogicException('Positive article ID and active transaction required.');
+        }
+        $sql = 'SELECT playlist_id FROM playlists WHERE article_id = ? ORDER BY playlist_id';
+        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') $sql .= ' FOR UPDATE';
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([$articleId]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** Unlink one playlist only if it still references the specified article. */
+    public function clearArticleAssociation(int $playlistId, int $articleId): void
+    {
+        if ($playlistId <= 0 || $articleId <= 0 || !$this->pdo->inTransaction()) {
+            throw new \LogicException('Association clearance requires IDs and transaction.');
+        }
+        $stmt = $this->pdo->prepare('UPDATE playlists SET article_id = NULL WHERE playlist_id = ? AND article_id = ?');
+        $stmt->execute([$playlistId, $articleId]);
+        if ($stmt->rowCount() !== 1) throw new \DomainException('Article association changed. Reload and try again.');
+    }
+
     /** Existing article association; return every match so consumers cannot guess a source. */
     public function findArticleSources(int $articleId): array
     {
@@ -210,6 +264,8 @@ class PdoPlaylistRepository
                 p.playlist_id,
 
                 p.project_id,
+
+                p.article_id,
 
                 p.title,
 

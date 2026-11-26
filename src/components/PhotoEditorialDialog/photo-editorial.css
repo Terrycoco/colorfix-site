@@ -4,3 +4,5 @@
 .photo-editorial__field textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 65px; padding: 10px; font: inherit; font-weight: 400; }
 .photo-editorial__field small { font-weight: 400; opacity: .75; }
 .photo-editorial__field-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
+
+.photo-editorial__top-actions { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }

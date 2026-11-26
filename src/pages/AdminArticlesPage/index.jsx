@@ -3,15 +3,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { API_FOLDER } from "@helpers/config";
 import { buildImageUrl } from "@helpers/assetImage";
 import PhotoPickerModal from "@components/PhotoPickerModal";
+import PlaylistDropdown from "@components/PlaylistDropdown";
 import {
   AdminMasterDetail, AdminListPane, AdminObjectList, AdminObjectListItem,
-  AdminDetailPane, AdminPanel, AdminButton, AdminNotice,
+  AdminDetailPane, AdminPanel, AdminButton, AdminNotice, AdminDialog,
 } from "@components/AdminLayout";
 import "./admin-articles.css";
 
+const DRAFT_FROM_PLAYLIST_URL = `${API_FOLDER}/v2/admin/articles/draft-from-playlist.php`;
 const LIST_URL = `${API_FOLDER}/v2/admin/articles/list.php`;
 const GET_URL = `${API_FOLDER}/v2/admin/articles/get.php`;
 const AI_EXPORT_URL = `${API_FOLDER}/v2/admin/articles/ai-export.php`;
+const SOURCE_PLAYLIST_URL = `${API_FOLDER}/v2/admin/articles/source-playlist.php`;
 const SAVE_URL = `${API_FOLDER}/v2/admin/articles/save.php`;
 const DELETE_URL = `${API_FOLDER}/v2/admin/articles/delete.php`;
 const CTA_PAGES_LIST_URL = `${API_FOLDER}/v2/admin/cta-groups/list.php`;
@@ -166,11 +169,17 @@ export default function AdminArticlesPage() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
+  const [draftLoading, setDraftLoading] = useState(false);
+  const [existingDraft, setExistingDraft] = useState(null);
+  const [sourcePlaylistId, setSourcePlaylistId] = useState(null);
   const savedSnapshotRef = useRef(JSON.stringify(emptyArticle));
+  const savedSourceRef = useRef(null);
   const aiImportFileRef = useRef(null);
 
   function confirmDiscard() {
-    return JSON.stringify(form) === savedSnapshotRef.current
+    return (JSON.stringify(form) === savedSnapshotRef.current && sourcePlaylistId === savedSourceRef.current)
       || window.confirm("Discard unsaved article changes?");
   }
 
@@ -256,8 +265,16 @@ export default function AdminArticlesPage() {
           : "",
         sections: Array.isArray(item.sections) ? item.sections.map(normalizeSectionForEditor) : [],
       };
+      const association = await fetch(`${SOURCE_PLAYLIST_URL}?article_id=${encodeURIComponent(item.id)}&_=${Date.now()}`, { credentials: "include" });
+      const associationResult = await association.json();
+      if (!association.ok || !associationResult?.ok) {
+        throw new Error(associationResult?.error || "Could not load source playlist association.");
+      }
+      const playlistId = associationResult.playlist_id ? String(associationResult.playlist_id) : "";
       savedSnapshotRef.current = JSON.stringify(nextForm);
+      savedSourceRef.current = playlistId;
       setForm(nextForm);
+      setSourcePlaylistId(playlistId);
     } catch (err) {
       setError(err?.message || "Failed to load article");
     }
@@ -268,7 +285,121 @@ export default function AdminArticlesPage() {
     const nextForm = { ...emptyArticle, tagsText: "" };
     savedSnapshotRef.current = JSON.stringify(nextForm);
     setForm(nextForm);
+    savedSourceRef.current = "";
+    setSourcePlaylistId("");
     setShowEditor(true);
+  }
+
+  function openPlaylistDialog() {
+    if (!confirmDiscard()) return;
+    setError("");
+    setSelectedPlaylistId("");
+    setExistingDraft(null);
+    setPlaylistDialogOpen(true);
+  }
+
+  async function requestPlaylistDraft(confirmedOverwrite = false) {
+    const res = await fetch(DRAFT_FROM_PLAYLIST_URL, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        playlist_id: Number(selectedPlaylistId),
+        overwrite_confirmed: confirmedOverwrite,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || `Draft request failed (HTTP ${res.status}).`);
+    }
+    return data;
+  }
+
+  async function createFromPlaylist(confirmedOverwrite = false) {
+    if (!selectedPlaylistId || draftLoading) return;
+    setDraftLoading(true);
+    setError("");
+    setStatus("");
+    try {
+      const data = await requestPlaylistDraft(confirmedOverwrite);
+      if (data.existing_article && !confirmedOverwrite) {
+        setExistingDraft(data.existing_article);
+        setPlaylistDialogOpen(false);
+        return;
+      }
+      if (!data.draft || !Array.isArray(data.draft.sections)) {
+        throw new Error("The server did not return an article draft.");
+      }
+      const draft = data.draft;
+      let next;
+      if (confirmedOverwrite) {
+        if (!existingDraft?.id || Number(data.existing_article?.id) !== Number(existingDraft.id)) {
+          throw new Error("The article association changed. Select the playlist again.");
+        }
+        // Fetch the saved article to preserve its ID, REX-linked slug, tags,
+        // status, hero insets and other metadata. Regenerate editorial fields only.
+        const res = await fetch(`${GET_URL}?id=${existingDraft.id}&_=${Date.now()}`, { credentials: "include" });
+        const original = await res.json();
+        if (!res.ok || !original?.ok || !original.item) {
+          throw new Error(original?.error || "Could not load the existing article.");
+        }
+        const item = original.item;
+        const previous = {
+          id: item.id, type: item.type || "colorfix", status: item.status || "draft",
+          title: item.title || "", handle: item.handle || "", dek: item.dek || "",
+          kicker: item.kicker || "", slug: item.slug || "",
+          meta_description: item.meta_description || "",
+          hero_asset_id: item.hero_asset_id || "",
+          hero_inset_asset_id: item.hero_inset_asset_id || "",
+          hero_inset_positions: normalizeInsetPositions(item.hero_inset_positions),
+          hero_mobile_asset_id: item.hero_mobile_asset_id || "",
+          cta_overrides: item.cta_overrides || "", featured: !!item.featured,
+          published_at: item.published_at || "",
+          tags: Array.isArray(item.tags) ? item.tags : [],
+          tagsText: Array.isArray(item.tags) ? item.tags.map(tag => tag.slug || tag.name).filter(Boolean).join(", ") : "",
+          sections: Array.isArray(item.sections) ? item.sections.map(normalizeSectionForEditor) : [],
+        };
+        // Saved version stays the discard baseline. No database write occurs until Save.
+        savedSnapshotRef.current = JSON.stringify(previous);
+        savedSourceRef.current = String(selectedPlaylistId);
+        next = {
+          ...previous,
+          title: draft.title || previous.title,
+          dek: draft.dek ?? previous.dek,
+          kicker: draft.kicker ?? previous.kicker,
+          hero_asset_id: draft.hero_asset_id || previous.hero_asset_id,
+          sections: draft.sections.map(normalizeSectionForEditor),
+        };
+      } else {
+        next = {
+          ...emptyArticle,
+          type: draft.type || "colorfix",
+          title: draft.title || "",
+          handle: draft.handle || "",
+          dek: draft.dek || "",
+          kicker: draft.kicker || "",
+          hero_asset_id: draft.hero_asset_id || "",
+          slug: draft.slug || slugify(draft.title || ""),
+          meta_description: draft.meta_description || "",
+          tagsText: "",
+          sections: draft.sections.map(normalizeSectionForEditor),
+        };
+        savedSnapshotRef.current = JSON.stringify({ ...emptyArticle, tagsText: "" });
+        savedSourceRef.current = "";
+      }
+      setForm(next);
+      setSourcePlaylistId(String(selectedPlaylistId));
+      setShowEditor(true);
+      setPlaylistDialogOpen(false);
+      setExistingDraft(null);
+      setStatus(confirmedOverwrite
+        ? "Fresh draft loaded over the existing article. Changes are NOT saved until you click Save."
+        : "Working draft assembled. Review the sections and Save when ready.");
+    } catch (err) {
+      setError(err?.message || "Draft generation failed.");
+    } finally {
+      setDraftLoading(false);
+    }
   }
 
   function parseCtaOverrides(raw) {
@@ -370,6 +501,7 @@ export default function AdminArticlesPage() {
     setSaving(true);
     try {
       const payload = buildPayload(form);
+      payload.source_playlist_id = sourcePlaylistId ? Number(sourcePlaylistId) : null;
       const res = await fetch(SAVE_URL, {
         method: "POST",
         credentials: "include",
@@ -417,6 +549,8 @@ export default function AdminArticlesPage() {
       setStatus("Article deleted.");
       const nextForm = { ...emptyArticle, tagsText: "" };
       savedSnapshotRef.current = JSON.stringify(nextForm);
+      savedSourceRef.current = "";
+      setSourcePlaylistId("");
       setForm(nextForm);
       setShowEditor(false);
       await loadArticles();
@@ -624,6 +758,67 @@ export default function AdminArticlesPage() {
       {error && <AdminNotice variant="danger">{error}</AdminNotice>}
       {status && <AdminNotice variant="success">{status}</AdminNotice>}
 
+      <AdminDialog
+        open={playlistDialogOpen}
+        title="Create From Playlist"
+        onClose={() => { if (!draftLoading) setPlaylistDialogOpen(false); }}
+        dismissOnBackdrop={!draftLoading}
+        actions={[
+          {
+            key: "cancel",
+            label: "Cancel",
+            variant: "secondary",
+            disabled: draftLoading,
+            onClick: () => setPlaylistDialogOpen(false),
+          },
+          {
+            key: "go",
+            label: draftLoading ? "Assembling…" : "Go",
+            disabled: !selectedPlaylistId || draftLoading,
+            onClick: () => createFromPlaylist(false),
+          },
+        ]}
+      >
+        <PlaylistDropdown
+          label="Playlist"
+          placeholder="Search by playlist handle…"
+          selectedId={selectedPlaylistId}
+          onSelect={(id) => setSelectedPlaylistId(id)}
+          disabled={draftLoading}
+        />
+      </AdminDialog>
+
+      <AdminDialog
+        open={!!existingDraft}
+        title="Article Already Exists"
+        onClose={() => { if (!draftLoading) setExistingDraft(null); }}
+        dismissOnBackdrop={!draftLoading}
+        actions={[
+          {
+            key: "cancel", label: "Cancel", variant: "secondary",
+            disabled: draftLoading, onClick: () => setExistingDraft(null),
+          },
+          {
+            key: "open", label: "Open Existing", variant: "secondary",
+            disabled: draftLoading,
+            onClick: async () => {
+              const id = existingDraft?.id;
+              setExistingDraft(null);
+              if (id) await loadArticle(id, true);
+            },
+          },
+          {
+            key: "overwrite", label: draftLoading ? "Assembling…" : "Overwrite Draft",
+            variant: "danger", disabled: draftLoading,
+            onClick: () => createFromPlaylist(true),
+          },
+        ]}
+      >
+        <p><strong>This article already exists.</strong> Overwrite with a fresh draft?</p>
+        <p>Existing editorial copy and sections will be replaced in the editor. The article ID and permanent link will be preserved. Nothing changes in the database until you click Save.</p>
+        {existingDraft?.status === "published" && <AdminNotice variant="warning">This article is already published. Saving a replacement will change its live content.</AdminNotice>}
+      </AdminDialog>
+
       <AdminMasterDetail
         storageKey="admin-articles-list-width"
         selectedId={showEditor ? form.id : null}
@@ -657,6 +852,7 @@ export default function AdminArticlesPage() {
             title={showEditor ? (form.id ? `Edit Article #${form.id}` : "New Article") : "Article Editor"}
             actions={<div className="admin-articles__editor-actions">
               <AdminButton type="button" onClick={handleNewArticle}>New</AdminButton>
+              <AdminButton type="button" variant="secondary" onClick={openPlaylistDialog}>Create From Playlist</AdminButton>
               {showEditor && <>
                  {/* <AdminButton type="button" variant="secondary" onClick={handleDuplicateCurrent}>Duplicate</AdminButton>
             form.id &&*/} <AdminButton type="button" variant="secondary" onClick={() => window.open(`/articles/${form.id}?admin=1`, "_blank", "noopener,noreferrer")}>Preview</AdminButton>
@@ -680,6 +876,18 @@ export default function AdminArticlesPage() {
               <div className="admin-articles__editor-content">
                 <AdminPanel title="Article details">
                   <div className="admin-articles__grid">
+            <div className="admin-articles__source-playlist">
+              <PlaylistDropdown
+                label="Source Playlist (optional)"
+                placeholder="Find a playlist by handle…"
+                selectedId={sourcePlaylistId || ""}
+                onSelect={(id) => setSourcePlaylistId(id || "")}
+                disabled={saving}
+              />
+              <AdminButton type="button" variant="secondary" disabled={saving || !sourcePlaylistId}
+                onClick={() => setSourcePlaylistId("")}>Clear link</AdminButton>
+              <div className="admin-articles__source-help">Leave blank for an independent article. Changing this link does not regenerate the article.</div>
+            </div>
             <label>
               Handle (internal)
               <input

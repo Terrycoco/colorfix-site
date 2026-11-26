@@ -21,13 +21,14 @@ async function responseJson(response) {
 }
 
 /** Reusable photo-ID-based admin editor. PHOTOS owns persistence; no playlist-specific state. */
-export default function PhotoEditorialDialog({ open, photoLibraryId, imageUrl = "", onClose }) {
+export default function PhotoEditorialDialog({ open, photoLibraryId, imageUrl = "", onClose, onSaved }) {
   const [fields, setFields] = useState(EMPTY);
   const [original, setOriginal] = useState(EMPTY);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const requestId = useRef(0);
   const dirty = KEYS.some((key) => fields[key] !== original[key]);
 
@@ -40,6 +41,7 @@ export default function PhotoEditorialDialog({ open, photoLibraryId, imageUrl = 
     setLoading(true);
     setError("");
     setMessage("");
+    setConfirmDiscard(false);
     (async () => {
       try {
         const params = new URLSearchParams({ photo_library_id: String(photoLibraryId) });
@@ -62,7 +64,17 @@ export default function PhotoEditorialDialog({ open, photoLibraryId, imageUrl = 
 
   function close() {
     if (saving) return;
-    if (dirty && !window.confirm("Discard unsaved Photo Editorial changes?")) return;
+    if (dirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose?.();
+  }
+
+  function discardAndClose() {
+    if (saving) return;
+    setConfirmDiscard(false);
+    setFields(original);
     onClose?.();
   }
 
@@ -81,6 +93,8 @@ export default function PhotoEditorialDialog({ open, photoLibraryId, imageUrl = 
       setFields(saved);
       setOriginal(saved);
       setMessage("Saved.");
+      onSaved?.(saved);
+      onClose?.();
     } catch (err) {
       setError(err.message || "Unable to save editorial.");
     } finally {
@@ -131,16 +145,19 @@ export default function PhotoEditorialDialog({ open, photoLibraryId, imageUrl = 
   }
 
   return (
+    <>
     <AdminDialog
       open={Boolean(open)}
       title={`Photo Editorial · #${photoLibraryId || "?"}`}
       width={800}
       onClose={close}
-      actions={<>
-        <AdminButton type="button" onClick={save} disabled={loading || saving || !dirty}>{saving ? "Saving…" : "Save"}</AdminButton>
-        <AdminButton type="button" variant="secondary" onClick={close} disabled={saving}>Close</AdminButton>
-      </>}
     >
+      <div className="photo-editorial__top-actions">
+        <AdminButton type="button" onClick={save} disabled={loading || saving || !dirty}>
+          {saving ? "Saving…" : "Save"}
+        </AdminButton>
+        <AdminButton type="button" variant="secondary" onClick={close} disabled={saving}>Close</AdminButton>
+      </div>
       <div className="photo-editorial">
         {imageUrl && <div className="photo-editorial__field">
           <PhotoPreviewImage key={photoLibraryId} className="photo-editorial__preview" src={imageUrl} alt="Selected photo" />
@@ -170,5 +187,18 @@ export default function PhotoEditorialDialog({ open, photoLibraryId, imageUrl = 
         </>}
       </div>
     </AdminDialog>
+    <AdminDialog
+      open={Boolean(open && confirmDiscard)}
+      title="Discard editorial changes?"
+      width={420}
+      onClose={() => setConfirmDiscard(false)}
+      actions={<>
+        <AdminButton type="button" variant="secondary" onClick={() => setConfirmDiscard(false)}>Keep Editing</AdminButton>
+        <AdminButton type="button" onClick={discardAndClose}>Discard Changes</AdminButton>
+      </>}
+    >
+      <p>Your unsaved changes to this photograph will be lost.</p>
+    </AdminDialog>
+    </>
   );
 }

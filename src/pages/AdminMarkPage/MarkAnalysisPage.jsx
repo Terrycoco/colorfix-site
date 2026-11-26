@@ -9,6 +9,7 @@ import {
   AdminToolbar,
   AdminWorkbenchDrawer,
 } from '@components/AdminLayout';
+import PlaylistDropdown from '@components/PlaylistDropdown';
 
 const EXPORT_URL = '/api/v2/admin/mark/export.php';
 const SAVED_URL = '/api/v2/admin/mark/analysis.php';
@@ -453,12 +454,9 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
             getSearchText={article => [article.handle, article.title, article.slug].filter(Boolean).join(' ')}
             placeholder="Search articles (e.g. Ingres)..."
           />}
-          {hasPlaylist(mode) && <AssetSearch
-            label="Playlist" items={playlists} selectedId={playlistId}
+          {hasPlaylist(mode) && <PlaylistDropdown
+            playlists={playlists} selectedId={playlistId}
             onSelect={id => { setPlaylistId(id); setDraft(null); }}
-            getId={playlist => playlist.playlist_id ?? playlist.id}
-            getLabel={playlist => playlist.title || playlist.handle || 'Untitled'}
-            placeholder="Search playlists (e.g. Ingres)..."
           />}
 
         </div>

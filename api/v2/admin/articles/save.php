@@ -15,7 +15,7 @@ require_once __DIR__ . '/../../../db.php';
 use App\ARTICLES\Controllers\ArticleController;
 use App\ARTICLES\Repos\PdoArticleRepository;
 use App\ARTICLES\Services\ArticleService;
-use InvalidArgumentException;
+use App\ARTICLES\Services\ArticlePlaylistSaveService;
 
 function respond(array $payload, int $status = 200): void {
     http_response_code($status);
@@ -38,8 +38,12 @@ try {
     $service = new ArticleService($repo);
     $controller = new ArticleController($service);
 
-    $articleId = $controller->save($payload);
+    $articleId = (new ArticlePlaylistSaveService($pdo))->save($payload);
     respond(['ok' => true, 'article_id' => $articleId]);
+} catch (DomainException $e) {
+    respond(['ok' => false, 'error' => $e->getMessage()], 409);
+} catch (OutOfBoundsException $e) {
+    respond(['ok' => false, 'error' => $e->getMessage()], 404);
 } catch (InvalidArgumentException $e) {
     respond(['ok' => false, 'error' => $e->getMessage()], 400);
 } catch (Throwable $e) {

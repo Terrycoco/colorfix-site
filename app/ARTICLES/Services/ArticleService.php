@@ -141,7 +141,8 @@ class ArticleService
         $existingIds = array_map(static fn(array $row) => (int)$row['id'], $existing);
         $keepIds = [];
 
-        $this->repo->beginTransaction();
+        $ownsTransaction = !$this->repo->connection()->inTransaction();
+        if ($ownsTransaction) $this->repo->beginTransaction();
         try {
             if ($articleId > 0) {
                 $this->repo->moveSectionSortOrdersOutOfTheWay($articleId);
@@ -178,9 +179,9 @@ class ArticleService
                 $this->repo->deleteSection((int)$id);
             }
 
-            $this->repo->commit();
+            if ($ownsTransaction) $this->repo->commit();
         } catch (\Throwable $e) {
-            $this->repo->rollBack();
+            if ($ownsTransaction) $this->repo->rollBack();
             throw $e;
         }
     }
