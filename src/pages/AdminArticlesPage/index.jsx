@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { API_FOLDER } from "@helpers/config";
 import { buildImageUrl } from "@helpers/assetImage";
 import PhotoPickerModal from "@components/PhotoPickerModal";
+import PhotoEditorialDialog from "@components/PhotoEditorialDialog";
 import PlaylistDropdown from "@components/PlaylistDropdown";
 import {
   AdminMasterDetail, AdminListPane, AdminObjectList, AdminObjectListItem,
@@ -163,6 +164,7 @@ export default function AdminArticlesPage() {
   const [ctaPages, setCtaPages] = useState([]);
   const [ctaPagesError, setCtaPagesError] = useState("");
   const [photoPickerTarget, setPhotoPickerTarget] = useState(null);
+  const [editorialPhoto, setEditorialPhoto] = useState(null);
   const [showEditor, setShowEditor] = useState(false);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
@@ -655,6 +657,12 @@ export default function AdminArticlesPage() {
     }));
   }
 
+  function openPhotoEditorial(photoId, imageUrl = "") {
+    const id = Number(photoId);
+    if (!Number.isInteger(id) || id <= 0) return;
+    setEditorialPhoto({ photoLibraryId: id, imageUrl });
+  }
+
   function openHeroPhotoPicker() {
     setPhotoPickerTarget({ type: "hero" });
   }
@@ -875,152 +883,152 @@ export default function AdminArticlesPage() {
             ) : (
               <div className="admin-articles__editor-content">
                 <AdminPanel title="Article details">
-                  <div className="admin-articles__grid">
-            <div className="admin-articles__source-playlist">
-              <PlaylistDropdown
-                label="Source Playlist (optional)"
-                placeholder="Find a playlist by handle…"
-                selectedId={sourcePlaylistId || ""}
-                onSelect={(id) => setSourcePlaylistId(id || "")}
-                disabled={saving}
-              />
-              <AdminButton type="button" variant="secondary" disabled={saving || !sourcePlaylistId}
-                onClick={() => setSourcePlaylistId("")}>Clear link</AdminButton>
-              <div className="admin-articles__source-help">Leave blank for an independent article. Changing this link does not regenerate the article.</div>
-            </div>
-            <label>
-              Handle (internal)
-              <input
-                type="text"
-                maxLength={100}
-                value={form.handle || ""}
-                onChange={(e) => setForm((prev) => ({ ...prev, handle: e.target.value }))}
-                placeholder="e.g. Holbein — Hermann von Wedigh"
-              />
-            </label>
-            <label>
-              Title
-            <input
-              type="text"
-              value={form.title}
-              onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-            />
-          </label>
-          <label>
-            Dek
-            <input
-              type="text"
-              value={form.dek || ""}
-              onChange={(e) => setForm((prev) => ({ ...prev, dek: e.target.value }))}
-              placeholder="Short subtitle"
-            />
-          </label>
-          <label>
-            Kicker
-            <input type="text" value={form.kicker || ""}
-              onChange={(e) => setForm((prev) => ({ ...prev, kicker: e.target.value }))}
-              placeholder="Editorial series label" />
-          </label>
-          <label>
-              Slug
-              <div className="admin-articles__slug">
-                <input
-                  type="text"
-                  value={form.slug}
-                  onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value }))}
-                />
-                <button
-                  type="button"
-                  onClick={() => setForm((prev) => ({ ...prev, slug: slugify(prev.title) }))}
-                >
-                  Generate
-                </button>
-              </div>
-            </label>
-            <label>
-              Type
-              <select
-                value={form.type}
-                onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value }))}
-              >
-                {[...new Set([form.type, ...articleTypes].filter(Boolean))].map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>Status: {form.status === "published" ? "Published" : "Draft"}</p>
-            <label className="admin-articles__checkbox">
-              <input
-                type="checkbox"
-                checked={!!form.featured}
-                onChange={(e) => setForm((prev) => ({ ...prev, featured: e.target.checked }))}
-              />
-              Featured article
-            </label>
-            {form.published_at && <p>First published: {form.published_at}</p>}
-            <label>
-              Hero Image ID
-              <div className="admin-articles__asset-row">
-                <input
-                  type="number"
-                  value={form.hero_asset_id || ""}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, hero_asset_id: e.target.value }))
-                  }
-                />
-                <button type="button" onClick={openHeroPhotoPicker}>
-                  Find
-                </button>
-              </div>
-            </label>
-            <label>
-              Inset Photo ID (optional)
-              <div className="admin-articles__asset-row">
-                <input type="number" value={form.hero_inset_asset_id || ""}
-                  onChange={(e) => setForm((prev) => ({ ...prev, hero_inset_asset_id: e.target.value }))} />
-                <button type="button" onClick={openHeroInsetPhotoPicker}>Find</button>
-                {form.hero_inset_asset_id && <button type="button" onClick={() => setForm((prev) => ({ ...prev, hero_inset_asset_id: "" }))}>Clear</button>}
-              </div>
-            </label>
-            {form.hero_inset_asset_id && ["desktop", "tablet", "phone"].map((device) => (
-              <label key={device}>
-                {device.charAt(0).toUpperCase() + device.slice(1)} Inset Corner
-                <select value={normalizeInsetPositions(form.hero_inset_positions)[device]}
-                  onChange={(e) => setForm((prev) => ({ ...prev, hero_inset_positions: {
-                    ...normalizeInsetPositions(prev.hero_inset_positions), [device]: e.target.value
-                  } }))}>
-                  {insetCornerOptions.map((corner) => <option key={corner} value={corner}>{corner.replace("-", " ")}</option>)}
-                </select>
-              </label>
-            ))}
-            <label>
-              Mobile Hero Image ID
-              <div className="admin-articles__asset-row">
-                <input
-                  type="number"
-                  value={form.hero_mobile_asset_id || ""}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, hero_mobile_asset_id: e.target.value }))
-                  }
-                />
-                <button type="button" onClick={openHeroMobilePhotoPicker}>
-                  Find
-                </button>
-              </div>
-            </label>
-          </div>
+                  <div className="admin-articles__details">
+                    <div className="admin-articles__details-group">
+                      <div className="admin-articles__details-group-title">Article identity</div>
+                      <div className="admin-articles__source-playlist">
+                        <div className="admin-articles__source-control">
+                          <PlaylistDropdown
+                            label="Source Playlist (optional)"
+                            placeholder="Find a playlist by handle…"
+                            selectedId={sourcePlaylistId || ""}
+                            onSelect={(id) => setSourcePlaylistId(id || "")}
+                            disabled={saving}
+                          />
+                          <AdminButton type="button" variant="secondary" disabled={saving || !sourcePlaylistId}
+                            onClick={() => setSourcePlaylistId("")}>Clear link</AdminButton>
+                        </div>
+                        <div className="admin-articles__source-help">Leave blank for an independent article. Changing this link does not regenerate the article.</div>
+                      </div>
+                      <div className="admin-articles__details-grid admin-articles__details-grid--identity">
+                        <label>Handle (internal)
+                          <input type="text" maxLength={100} value={form.handle || ""}
+                            onChange={(e) => setForm((prev) => ({ ...prev, handle: e.target.value }))}
+                            placeholder="e.g. Holbein — Hermann von Wedigh" />
+                        </label>
+                        <label>Title
+                          <input type="text" value={form.title}
+                            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))} />
+                        </label>
+                        <label className="admin-articles__details-wide">Slug
+                          <div className="admin-articles__slug">
+                            <input type="text" value={form.slug}
+                              onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value }))} />
+                            <button type="button"
+                              onClick={() => setForm((prev) => ({ ...prev, slug: slugify(prev.title) }))}>Generate</button>
+                          </div>
+                        </label>
+                      </div>
+                    </div>
 
-          <label className="admin-articles__field">
-            Meta Description
-            <textarea
-              rows={3}
-              value={form.meta_description || ""}
-              onChange={(e) => setForm((prev) => ({ ...prev, meta_description: e.target.value }))}
-            />
-          </label>
+                    <div className="admin-articles__details-group">
+                      <div className="admin-articles__details-group-title">Editorial</div>
+                      <div className="admin-articles__details-grid admin-articles__details-grid--editorial">
+                        <label className="admin-articles__details-wide">Dek
+                          <input type="text" value={form.dek || ""}
+                            onChange={(e) => setForm((prev) => ({ ...prev, dek: e.target.value }))}
+                            placeholder="Short subtitle" />
+                        </label>
+                        <label>Kicker
+                          <input type="text" value={form.kicker || ""}
+                            onChange={(e) => setForm((prev) => ({ ...prev, kicker: e.target.value }))}
+                            placeholder="Editorial series label" />
+                        </label>
+                        <label>Type
+                          <select value={form.type}
+                            onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value }))}>
+                            {[...new Set([form.type, ...articleTypes].filter(Boolean))].map((type) => (
+                              <option key={type} value={type}>{type}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="admin-articles__details-full">Meta Description
+                          <textarea rows={3} value={form.meta_description || ""}
+                            onChange={(e) => setForm((prev) => ({ ...prev, meta_description: e.target.value }))} />
+                        </label>
+                      </div>
+                    </div>
 
+                    <div className="admin-articles__details-group">
+                      <div className="admin-articles__details-group-title">Images</div>
+                      <div className="admin-articles__details-grid admin-articles__details-grid--images">
+                        <label>Hero Image ID
+                          <div className="admin-articles__asset-row">
+                            <input type="number" value={form.hero_asset_id || ""}
+                              onChange={(e) => setForm((prev) => ({ ...prev, hero_asset_id: e.target.value }))} />
+                            <button type="button" onClick={openHeroPhotoPicker}>Find</button>
+                            {Number(form.hero_asset_id) > 0 && (
+                              <button type="button" onClick={() => openPhotoEditorial(form.hero_asset_id)}>Edit Editorial</button>
+                            )}
+                          </div>
+                        </label>
+                        <label>Inset Photo ID (optional)
+                          <div className="admin-articles__asset-row">
+                            <input type="number" value={form.hero_inset_asset_id || ""}
+                              onChange={(e) => setForm((prev) => ({ ...prev, hero_inset_asset_id: e.target.value }))} />
+                            <button type="button" onClick={openHeroInsetPhotoPicker}>Find</button>
+                            {Number(form.hero_inset_asset_id) > 0 && (
+                              <button type="button" onClick={() => openPhotoEditorial(form.hero_inset_asset_id)}>Edit Editorial</button>
+                            )}
+                            {form.hero_inset_asset_id && (
+                              <button type="button" onClick={() => setForm((prev) => ({ ...prev, hero_inset_asset_id: "" }))}>Clear</button>
+                            )}
+                          </div>
+                        </label>
+                        <label>Mobile Hero Image ID
+                          <div className="admin-articles__asset-row">
+                            <input type="number" value={form.hero_mobile_asset_id || ""}
+                              onChange={(e) => setForm((prev) => ({ ...prev, hero_mobile_asset_id: e.target.value }))} />
+                            <button type="button" onClick={openHeroMobilePhotoPicker}>Find</button>
+                            {Number(form.hero_mobile_asset_id) > 0 && (
+                              <button type="button" onClick={() => openPhotoEditorial(form.hero_mobile_asset_id)}>Edit Editorial</button>
+                            )}
+                          </div>
+                        </label>
+                      </div>
+                      {form.hero_inset_asset_id && (
+                        <div className="admin-articles__inset-settings">
+                          <div className="admin-articles__details-group-title">Inset positioning</div>
+                          <div className="admin-articles__details-grid admin-articles__details-grid--positions">
+                            {["desktop", "tablet", "phone"].map((device) => (
+                              <label key={device}>
+                                {device.charAt(0).toUpperCase() + device.slice(1)} Inset Corner
+                                <select value={normalizeInsetPositions(form.hero_inset_positions)[device]}
+                                  onChange={(e) => setForm((prev) => ({ ...prev, hero_inset_positions: {
+                                    ...normalizeInsetPositions(prev.hero_inset_positions), [device]: e.target.value
+                                  } }))}>
+                                  {insetCornerOptions.map((corner) => (
+                                    <option key={corner} value={corner}>{corner.replace("-", " ")}</option>
+                                  ))}
+                                </select>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="admin-articles__details-group admin-articles__details-group--publication">
+                      <div className="admin-articles__details-group-title">Publication</div>
+                      <div className="admin-articles__publication-row">
+                        <div className="admin-articles__publication-item">
+                          <span className="admin-articles__publication-label">Status</span>
+                          <span>{form.status === "published" ? "Published" : "Draft"}</span>
+                        </div>
+                        {form.published_at && (
+                          <div className="admin-articles__publication-item">
+                            <span className="admin-articles__publication-label">First published</span>
+                            <span>{form.published_at}</span>
+                          </div>
+                        )}
+                        <label className="admin-articles__checkbox admin-articles__featured-toggle">
+                          <input type="checkbox" checked={!!form.featured}
+                            onChange={(e) => setForm((prev) => ({ ...prev, featured: e.target.checked }))} />
+                          Featured article
+                        </label>
+                      </div>
+                    </div>
+                  </div>
                 </AdminPanel>
                 <AdminPanel title="Calls to action">
                   <label className="admin-articles__field">
@@ -1166,17 +1174,29 @@ export default function AdminArticlesPage() {
                     />
                   </label>
                 )}
-                {usesImage && section.asset?.rel_path && (
+                {usesImage && Number(section.asset_id) > 0 && (
                   <div className="admin-articles__cta-item">
                     <div className="admin-articles__cta-title">Current image</div>
                     <div className="admin-articles__cta-meta">
-                      {section.asset.photo_library_id || section.asset_id}
+                      {section.asset?.photo_library_id || section.asset_id}
                     </div>
-                    <PhotoPreviewImage
-                      src={buildImageUrl(section.asset.rel_path, section.asset.updated_at || null)}
-                      alt={section.asset.alt_text || section.heading || ""}
-                      style={{ maxWidth: "220px", borderRadius: "12px", marginTop: "10px" }}
-                    />
+                    <div className="admin-articles__photo-editorial-row">
+                      {section.asset?.rel_path ? (
+                        <PhotoPreviewImage
+                          src={buildImageUrl(section.asset.rel_path, section.asset.updated_at || null)}
+                          alt={section.asset.alt_text || section.heading || ""}
+                          style={{ maxWidth: "220px", borderRadius: "12px" }}
+                        />
+                      ) : (
+                        <span className="admin-articles__photo-pending">Image preview not loaded</span>
+                      )}
+                      <button type="button" onClick={() => openPhotoEditorial(
+                        section.asset_id,
+                        section.asset?.rel_path
+                          ? buildImageUrl(section.asset.rel_path, section.asset.updated_at || null)
+                          : ""
+                      )}>Edit Editorial</button>
+                    </div>
                   </div>
                 )}
                 {usesImage && (
@@ -1223,6 +1243,14 @@ export default function AdminArticlesPage() {
             )}
           </AdminDetailPane>
         }
+      />
+
+      <PhotoEditorialDialog
+        open={editorialPhoto != null}
+        photoLibraryId={editorialPhoto?.photoLibraryId || null}
+        imageUrl={editorialPhoto?.imageUrl || ""}
+        onClose={() => setEditorialPhoto(null)}
+        onSaved={() => setStatus(`Photo #${editorialPhoto?.photoLibraryId} editorial saved in PHOTOS.`)}
       />
 
       <PhotoPickerModal

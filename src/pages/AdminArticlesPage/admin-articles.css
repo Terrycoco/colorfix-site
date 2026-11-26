@@ -645,3 +645,172 @@
 
 .admin-articles__source-playlist { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .admin-articles__source-help { flex-basis: 100%; font-size: 12px; opacity: .75; }
+
+/* Keep editorial controls with their photograph, not the photo ID field. */
+.admin-articles__photo-editorial-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.admin-articles__photo-editorial-row button {
+  flex: 0 0 auto;
+}
+
+.admin-articles__photo-pending {
+  display: inline-flex;
+  align-items: center;
+  min-height: 80px;
+  padding: 12px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+
+/* Article Details: scoped form layout; AdminLayout remains the panel owner. */
+.admin-articles .admin-articles__details {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  font-size: 13px;
+}
+.admin-articles .admin-articles__details-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.admin-articles .admin-articles__details-group + .admin-articles__details-group {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 16px;
+}
+.admin-articles .admin-articles__details-group-title {
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.admin-articles .admin-articles__details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  min-width: 0;
+}
+.admin-articles .admin-articles__details-grid--images {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.admin-articles .admin-articles__details-grid--positions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.admin-articles .admin-articles__details-grid label,
+.admin-articles .admin-articles__source-control {
+  min-width: 0;
+}
+.admin-articles .admin-articles__details-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #334155;
+  font-weight: 600;
+}
+.admin-articles .admin-articles__details-grid input,
+.admin-articles .admin-articles__details-grid select,
+.admin-articles .admin-articles__details-grid textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.admin-articles .admin-articles__details-wide { grid-column: span 2; }
+.admin-articles .admin-articles__details-full { grid-column: 1 / -1; }
+.admin-articles .admin-articles__source-playlist {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.admin-articles .admin-articles__source-control {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.admin-articles .admin-articles__source-control > :first-child {
+  min-width: min(100%, 280px);
+  max-width: 100%;
+}
+.admin-articles .admin-articles__source-help {
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748b;
+  opacity: 1;
+}
+.admin-articles .admin-articles__asset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.admin-articles .admin-articles__asset-row input {
+  flex: 1 1 110px;
+  width: auto;
+  min-width: 90px;
+}
+.admin-articles .admin-articles__asset-row button,
+.admin-articles .admin-articles__slug button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.admin-articles .admin-articles__slug { min-width: 0; }
+.admin-articles .admin-articles__slug input { flex: 1 1 auto; }
+.admin-articles .admin-articles__inset-settings {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.admin-articles .admin-articles__publication-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  align-items: center;
+  font-size: 13px;
+}
+.admin-articles .admin-articles__publication-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.admin-articles .admin-articles__publication-label {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+.admin-articles .admin-articles__featured-toggle {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (max-width: 720px) {
+  .admin-articles .admin-articles__details-grid,
+  .admin-articles .admin-articles__details-grid--images,
+  .admin-articles .admin-articles__details-grid--positions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-articles .admin-articles__details-wide,
+  .admin-articles .admin-articles__details-full { grid-column: 1; }
+}
