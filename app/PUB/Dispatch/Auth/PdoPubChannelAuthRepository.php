@@ -17,10 +17,11 @@ final class PdoPubChannelAuthRepository
 {
     public function __construct(private PDO $pdo) {}
 
-    public function findChannelByKey(string $channelKey): ?array
+    public function findChannelByKey(string $channelKey, bool $lock = false): ?array
     {
+        $forUpdate = $lock && $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $stmt = $this->pdo->prepare(
-            'SELECT * FROM publishing_channels WHERE channel_key = :channel_key LIMIT 1'
+            'SELECT * FROM publishing_channels WHERE channel_key = :channel_key LIMIT 1' . $forUpdate
         );
         $stmt->execute([':channel_key' => trim($channelKey)]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);

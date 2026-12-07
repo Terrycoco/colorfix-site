@@ -388,6 +388,11 @@ final class YouTubeVideoPackager implements PubComWorkerContract
             $asset
         );
 
+        $description = trim((string)$asset['description']);
+        $destination = empty($asset['mark_media_key']) ? '' : trim((string)($asset['pingback'] ?? ''));
+        if ($destination !== '' && !str_contains($description, $destination)) {
+            $description .= "\n\n" . $destination;
+        }
 
         return [
             'title' =>
@@ -397,12 +402,8 @@ final class YouTubeVideoPackager implements PubComWorkerContract
                     ]
                 ),
 
-            'description' =>
-                trim(
-                    (string)$asset[
-                        'description'
-                    ]
-                ),
+            'description' => \App\ANA\Services\ANASourceUrl::youtubeDescription($description),
+            ...($destination !== '' ? ['public_destination' => $destination] : []),
 
             'video_file_path' =>
                 trim(

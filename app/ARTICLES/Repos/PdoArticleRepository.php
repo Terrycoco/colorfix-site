@@ -78,6 +78,7 @@ class PdoArticleRepository
             'dek',
             'slug',
             'meta_description',
+            'seo_title',
             'hero_asset_id',
             'hero_inset_asset_id',
             'hero_inset_positions',

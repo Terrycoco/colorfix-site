@@ -55,8 +55,12 @@ MARK may **suggest** an article meta description or a revised title, but does no
 
 1. Select a finished **article**, **playlist**, or related **artwork series**.
 2. MARK requests finished article text, including any Refined Commentary already incorporated into the article, and ordered image references/section placement from ARTICLES. For each referenced Photo Library ID, MARK requests the **Photo Description** and image file from PHOTO LIBRARY (through its owning service). Pair each image with that description and its article section/room. **Do not duplicate Refined Commentary** as a second photo metadata field; it already travels in the article text. Design Notes are not required for the initial export. For playlist sources, use the equivalent owning-department image references and PHOTO LIBRARY descriptions. Avoid unrelated private/client information.
-3. MARK assembles a portable ZIP: article text/sections (already containing published Refined Commentary), an ordered image manifest linking **Photo Library ID → image filename → verbatim PHOTO LIBRARY Photo Description → article section/room**, the actual image files, canonical links, the editable MARK prompt, and the expected AI-response JSON structure. If a Photo Description is empty, mark it missing; never invent one. The AI must inspect the photo, its Photo Description, and the relevant article commentary before recommending searches or metadata.
+3. MARK assembles a portable ZIP with saved article text and sections, an ordered image manifest, the actual image files, permanent REX links, the editable MARK prompt, and the expected AI-response JSON structure. The Photo Library ID ties each image and its verbatim Photo Description to its article section or room. If a Photo Description is empty, mark it missing. The AI must inspect the photo, its Photo Description, and the relevant article commentary before recommending searches or metadata. MARK can use an unpublished article's reserved URL. An older draft without a reservation must first be saved in ARTICLES. Export reads the existing sources, and failures appear in the MARK workspace.
 4. User supplies the package to an external AI and obtains structured recommendations.
+
+The Article Editor's **To MARK** action uses its normal Save flow and opens AI Analysis. MARK resolves the saved playlist association and selects active destinations for the combined or article-only source. It uses a known playlist editorial type first, then artwork photo metadata and the article type. The selected ZIP downloads through the same export endpoint used by the manual workspace.
+
+Full uses the existing prompts. Gaps Only adds instructions and the selected saved MARK assets to the package. Its response carries a revision and proposes only new assets or missing copy on an existing asset index. MARK previews the merge without saving, then rechecks the revision and applies the additions in a transaction when the editor clicks Save. Existing populated fields, assets and metadata are preserved. Source articles, playlists and REX records remain owned by their respective departments.
 
 ### B. Import / review
 
@@ -89,7 +93,7 @@ Authentication/authorization for administration must use existing SYSTEM facilit
 
 ### MARK front door: `App\MARK\Services\MarkPubService`
 
-PUB may call this service. PUB **must not** read `mark_analysis_saved`, `mark_matrix`, or other MARK tables directly. The service is read-only, has no HTTP side effects, and does not publish or fetch ingredients. Its constructor receives MARK-owned `PdoMarkAnalysisRepository` and `PdoMarkMatrixRepository` dependencies.
+PUB may call this service. PUB **must not** read `mark_analysis_saved`, `mark_matrix`, or other MARK tables directly. The service is read-only, has no HTTP side effects, and does not publish or fetch ingredients. Cross-department callers construct it through `MarkPubService::fromPdo(PDO)`, which supplies its MARK-owned dependencies.
 
 | Public method | Inputs | Returns |
 |---|---|---|
@@ -104,7 +108,7 @@ PUB may call this service. PUB **must not** read `mark_analysis_saved`, `mark_ma
 
 **Artwork photo-pair rule:** MARK's saved recommendation must nominate at least two candidate photo IDs (`photo_library_ids`, or legacy `candidate_photo_ids`). PUB may provide image orientations already available from its Morning Market/PHOTOS delivery. The service prefers two landscape or two portrait selections from those nominated IDs, maintaining nomination order. It never queries PHOTOS or substitutes unnamed images. If no matching pair can be verified, the asset is returned in `review` instead of an order. For matching landscape photos use `stacked`; for portrait photos use `side_by_side`. The recipe and MARK matrix entry must exist before an artwork request can pass validation.
 
-**PUB routing:** Analyze UI/manager checks availability before choosing a path. If saved MARK analysis exists, offer **Use MARK Analysis** or **Regular Analysis**; no saved analysis goes directly to existing regular Analyze. Choosing MARK uses these public methods, then Sous Chef asks PHOTOS/PALETTES for the complete ingredients and CHEF renders. No implicit publication. The dialog, PUB workflow integration, recipe/matrix registration and artwork Sous Chef analyzer are separate work and are **not implemented by this MARK package**.
+**PUB routing:** PUB discovers saved choices through this interface. Use MARK Analysis translates the saved orders into production inputs. Create New Analysis runs regular PUB analysis independently. View MARK Analysis opens AI Analysis with the saved article, playlist, analysis type and source mode preselected and does not export a package. The handoff does not publish either source.
 
 ## 6. Minimal storage model (design only)
 
@@ -137,3 +141,7 @@ Prefer plausible everyday searches (for example, room types and design problems)
 ## 9. Implementation status
 
 MARK currently implements prompt assembly, source packaging, admin endpoints, and persisted saved analyses. `MarkPubService` is the read-only handoff interface introduced in this delivery. PUB workflow integration, artwork recipe registration, and the new Sous Chef analyzer remain pending. Routine UI edits do not require manifest changes unless they alter departmental boundaries or public interfaces.
+
+### Production selections
+
+MARK asks the AI to verify that the nominated photograph visually satisfies the intended search. Artwork-inspired interior collections prioritize relevant room photographs. A palette Pin can carry `palette_hexes`, an ordered list of one to four distinct hex values from the associated saved palette. A YouTube video recommendation can carry `thumbnail: {photo_library_id, headline}` independently of the cover. These are asset-level fields outside `copy`. MARK validates membership through owning source interfaces and exposes the fields through `MarkPubService::prepareOrders()`. Existing analyses without selections remain usable. Gaps Only may include production selections on new deliverables and preserves those on saved assets.

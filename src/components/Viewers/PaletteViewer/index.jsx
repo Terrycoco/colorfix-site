@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import LogoAnimated from "@components/LogoAnimated";
 import BrandFooterLogo from "@components/BrandFooterLogo";
 import { copyShareText, openNativeShare, openTextShare } from "@helpers/shareUrls";
-import { withSourceParam } from "@helpers/sourceParam";
+import { sharePageUrl, withSourceParam } from "@helpers/sourceParam";
 import ViewerCtaButton from "../ViewerCtaButton";
 import "../paletteviewer.css";
 
@@ -40,8 +40,7 @@ export default function PaletteViewer({
   const photoAlt = meta?.photo_alt || "Palette photo";
   const viewerCtaLabel = meta?.viewer_cta_label || "";
   const viewerCtaUrl = meta?.viewer_cta_url || "";
-  const resolvedShareUrl =
-    shareUrl || (typeof window !== "undefined" ? window.location.href : "");
+  const resolvedShareUrl = sharePageUrl(shareUrl || (typeof window !== "undefined" ? window.location.href : ""));
   const seoTitle = kicker
     ? `${kicker} – ${title} | ColorFix`
     : `${title} | ColorFix`;

@@ -1,3 +1,4 @@
+import headingTag from "./headingTag";
 import { useState } from "react";
 import { buildImageUrl } from "@helpers/assetImage";
 import "./ArticleRoomStudy.css";
@@ -20,10 +21,11 @@ export default function ArticleRoomStudy({ section, reverse = false }) {
   const photoHeight = Number(photo?.height ?? photo?.image_height ?? photo?.pixel_height ?? photo?.h ?? 0);
   const isPortrait = loadedOrientation ?? (photoWidth > 0 && photoHeight > 0 && photoHeight > photoWidth);
 
+  const Heading = headingTag(section);
   return (
     <section className={`cf-article-room${reverse ? " cf-article-room--reversed" : ""}`} aria-label={section.heading || "Room study"}>
       <div className="cf-article-room__inner">
-        <figure className={`cf-article-room__figure${isPortrait ? " cf-article-room__figure--portrait" : ""}`}>
+        <figure className={`cf-article-photo cf-article-room__figure${isPortrait ? " cf-article-room__figure--portrait" : ""}`}>
           {src ? (
             <img
               src={src}
@@ -45,7 +47,7 @@ export default function ArticleRoomStudy({ section, reverse = false }) {
           ) : null}
         </figure>
         <div className="cf-article-room__copy">
-          {section.heading ? <h2 className="cf-article-room__heading">{section.heading}</h2> : null}
+          {section.heading ? <Heading className="cf-article-room__heading">{section.heading}</Heading> : null}
           {body.map((paragraph, index) => (
             <p className="cf-article-room__paragraph" key={index}>{paragraph}</p>
           ))}

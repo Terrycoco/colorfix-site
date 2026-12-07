@@ -917,6 +917,7 @@ public function analyze(
                 $prepared[
                     'photo'
                 ] = [
+                    'photo_library_id' => (int)($photo['photo_library_id'] ?? 0),
                     'file_path' =>
                         $filePath,
 

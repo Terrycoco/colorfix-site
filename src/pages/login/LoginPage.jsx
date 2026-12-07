@@ -18,7 +18,7 @@ function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [remember, setRemember] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [loading, setLoading] = useState(false); // ✅ prevent double submits
 
 const handleSubmit = async (e) => {
@@ -31,7 +31,11 @@ const handleSubmit = async (e) => {
     const res = await fetch(`${API_FOLDER}/login.php`, {
       method: 'POST',
       credentials: 'include',
-      body: new URLSearchParams({ email, password, remember: String(remember) }), // don't set Content-Type manually
+      body: new URLSearchParams({
+        email,
+        password,
+        session_mode: rememberDevice ? 'device' : 'browser',
+      }),
     });
     
 
@@ -101,8 +105,8 @@ const handleSubmit = async (e) => {
       </div>
 
       <label>
-        <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} disabled={loading} />
-        Remember this personal device for 30 days
+        <input type="checkbox" checked={rememberDevice} onChange={e => setRememberDevice(e.target.checked)} disabled={loading} />
+        Keep me signed in on this browser
       </label>
 
       <button type="submit" disabled={loading}>

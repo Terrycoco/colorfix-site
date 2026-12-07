@@ -138,19 +138,10 @@
   pointer-events: none;
 }
 
-/* Incoming image */
-.fade-in {
-  opacity: 0;
-}
-
 /* Outgoing image */
 .fade-out {
   opacity: 1;
   transition: none;
-}
-
-.fade-in.is-ready {
-  opacity: 1;
 }
 
 .fade-out.is-ready {
@@ -240,6 +231,11 @@
   background: #000;
 }
 
+.player-photo-area {
+  position: absolute;
+  inset: 0;
+}
+
 .player-image {
   display: block;
   width: auto;
@@ -247,7 +243,6 @@
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  will-change: opacity;
 }
 
 .player-image.is-prev {
@@ -276,10 +271,20 @@
   transition: opacity 2000ms ease-in-out;
 }
 
-/* Dissolve the outgoing photograph over a fully opaque incoming photograph.
-   Fading both layers exposes the black stage at the midpoint. Keep the initial
-   image's fade-in, but reveal subsequent images underneath without fading them. */
-.player-image.is-current.fade-in {
+.player-image.is-current.fade-cut {
+  transition-duration: 200ms;
+}
+
+/* Both layers use the same frame progress. Their weights always add to one,
+   even when the next photo is cached and can appear immediately. */
+.player-image-frame.is-crossfading :is(.player-image.is-prev, .player-prev-intro) {
+  opacity: calc(1 - var(--player-crossfade, 0));
+  mix-blend-mode: plus-lighter;
+  transition: none;
+}
+
+.player-image-frame.is-crossfading .player-image.is-current {
+  opacity: var(--player-crossfade, 0);
   transition: none;
 }
 
@@ -289,6 +294,28 @@
 
 .player-image.is-current:not(.is-ready) {
   opacity: 0;
+}
+
+.player-prev-intro {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-active);
+  background: #000;
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity 2000ms ease-in-out;
+}
+
+.player-prev-intro.fade-cut {
+  transition-duration: 200ms;
+}
+
+.player-prev-intro.is-ready {
+  opacity: 0;
+}
+
+.player-prev-intro .player-title.is-text-intro {
+  animation: none;
 }
 
 .player-text-slide-backdrop {
@@ -519,6 +546,63 @@
 .player-title.is-intro-image {
   max-width: min(68%, 520px);
   padding: 10px 14px;
+}
+
+.player-title.is-photo-caption {
+  left: var(--player-title-left);
+  top: var(--player-title-top);
+}
+
+.player-title.is-waiting {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .player-image-frame.has-photo-caption {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .player-image-frame.has-photo-caption > :is(.player-photo-area, .player-palette-prompt, .player-advance-hint, .player-loading) {
+    grid-area: 1 / 1;
+  }
+
+  .player-image-frame.has-photo-caption > .player-photo-area {
+    position: relative;
+  }
+
+  .player-image-frame.has-photo-caption .player-photo-area > .player-image {
+    margin-block-end: 0;
+  }
+
+  .player-image-frame.has-photo-caption > .is-photo-caption {
+    position: relative;
+    grid-area: 2 / 1;
+    inset: auto;
+    box-sizing: border-box;
+    max-width: none;
+    min-height: min(30vh, calc(50px + max(6px, env(safe-area-inset-bottom))));
+    max-height: 30vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    padding: 6px max(12px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background: #000;
+    border-radius: 0;
+    backdrop-filter: none;
+    align-content: center;
+    text-align: center;
+    transform: none;
+    animation-name: title-fade;
+    pointer-events: auto;
+  }
+
+  .player-image-frame.has-photo-caption > .is-photo-caption.is-waiting {
+    display: block;
+    visibility: hidden;
+    animation: none;
+  }
 }
 
 .player-title.is-text-intro {

@@ -323,7 +323,8 @@ final class IdeaCreator implements PubComWorkerContract
                 self::TITLE_HEIGHT,
                 PinterestCreatorTools::WIDTH,
                 PinterestCreatorTools::HEIGHT
-                    - self::TITLE_HEIGHT
+                    - self::TITLE_HEIGHT,
+                $ingredients['source']['saved_crop'] ?? null
             );
 
 

@@ -63,7 +63,8 @@ final class PinterestCreatorTools
         int $dstX,
         int $dstY,
         int $dstW,
-        int $dstH
+        int $dstH,
+        ?array $savedCrop = null
     ): void {
         $info =
             getimagesize(
@@ -78,6 +79,13 @@ final class PinterestCreatorTools
 
         [$srcW, $srcH] =
             $info;
+        $offsetX = $offsetY = 0;
+        if ($savedCrop !== null) {
+            $offsetX = (int)round($srcW * $savedCrop['crop_x']);
+            $offsetY = (int)round($srcH * $savedCrop['crop_y']);
+            $srcW = min($srcW - $offsetX, max(1, (int)round($srcW * $savedCrop['crop_width'])));
+            $srcH = min($srcH - $offsetY, max(1, (int)round($srcH * $savedCrop['crop_height'])));
+        }
 
         $source =
             $this->openImage(
@@ -144,8 +152,8 @@ final class PinterestCreatorTools
             $source,
             $dstX,
             $dstY,
-            $srcX,
-            $srcY,
+            $offsetX + $srcX,
+            $offsetY + $srcY,
             $dstW,
             $dstH,
             $cropW,

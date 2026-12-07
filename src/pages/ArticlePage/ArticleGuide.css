@@ -36,19 +36,11 @@
 }
 .cf-article-comparison__figure,
 .cf-article-guide-single__figure { margin: 0; width: 100%; min-width: 0; }
-.cf-article-comparison__figure img,
-.cf-article-guide-single__figure img {
-  display: block;
-  width: 100%;
-  height: auto;
-  object-fit: contain;
-}
 .cf-article-comparison__figure img { max-height: 590px; }
 .cf-article-comparison__missing { min-height: 270px; background: #e7e4dc; }
 .cf-article-comparison__caption {
   display: block;
   width: 100%;
-  margin-top: 12px;
   font: 400 .78rem/1.5 var(--cf-editorial-sans);
   color: var(--cf-muted);
 }
@@ -124,7 +116,6 @@
   text-align: left;
 }
 .cf-article-standalone__figure {
-  display: block;
   width: 43%;
   max-width: 350px;
   min-width: 0;
@@ -132,17 +123,10 @@
 }
 .cf-article-standalone--right .cf-article-standalone__figure { margin-left: auto; margin-right: 0; }
 .cf-article-standalone--left .cf-article-standalone__figure { margin-left: 0; margin-right: auto; }
-.cf-article-standalone__figure img {
-  display: block;
-  width: 100%;
-  height: auto;
-  object-fit: contain;
-}
 .cf-article-standalone__figure figcaption {
   display: block;
   width: 100%;
   max-width: 100%;
-  margin: 10px 0 0;
   padding: 0;
   font: 400 .78rem/1.5 var(--cf-editorial-sans);
   color: var(--cf-muted);

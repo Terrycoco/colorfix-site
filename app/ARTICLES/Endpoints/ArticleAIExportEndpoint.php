@@ -4,11 +4,15 @@ declare(strict_types=1);
 namespace App\ARTICLES\Endpoints;
 
 use App\ARTICLES\Repos\PdoArticleRepository;
+use App\ARTICLES\Services\ArticleAIEditorialService;
+use App\ARTICLES\Services\ArticleAISupplement;
+use App\ARTICLES\Services\ArticleArtworkPalette;
 use App\ARTICLES\Services\ArticleService;
 use App\ARTWORK\Repos\PdoArtworkRepository;
 use App\PALETTES\Repos\PdoSavedPaletteRepository;
 use App\PALETTES\Services\PaletteService;
 use App\PHOTOS\Repos\PdoPhotoLibraryRepository;
+use App\PLAYLISTS\Repos\PdoPlaylistRepository;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -31,6 +35,12 @@ final class ArticleAIExportEndpoint
                 http_response_code(400);
                 throw new RuntimeException('Valid article id required.');
             }
+            $mode = $_GET['mode'] ?? 'full';
+            if (!in_array($mode, ['full', ArticleAISupplement::MODE], true)) {
+                http_response_code(400);
+                throw new RuntimeException('Invalid ARTICLES editorial export mode.');
+            }
+            $gaps = $mode === ArticleAISupplement::MODE;
             if (!class_exists(ZipArchive::class)) {
                 throw new RuntimeException('PHP ZipArchive is not installed.');
             }
@@ -45,9 +55,7 @@ final class ArticleAIExportEndpoint
             }
 
             // Playlist editorial type, not ARTICLES.article.type ('colorfix').
-            $stmt = $pdo->prepare('SELECT playlist_id, editorial_type FROM playlists WHERE article_id = :id ORDER BY playlist_id LIMIT 2');
-            $stmt->execute(['id' => $id]);
-            $sources = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $sources = (new PdoPlaylistRepository($pdo))->findArticleSources((int)$id);
             if (count($sources) !== 1 || (string)$sources[0]['editorial_type'] !== 'artwork') {
                 http_response_code(422);
                 throw new RuntimeException('Artwork AI export requires exactly one linked artwork playlist.');
@@ -55,9 +63,10 @@ final class ArticleAIExportEndpoint
             $playlistId = (int)$sources[0]['playlist_id'];
             $appRoot = realpath(dirname(__DIR__, 3));
             if ($appRoot === false) throw new RuntimeException('Application root not found.');
-            $instructions = __DIR__ . '/../AI/Instructions/Artwork.md';
+            $supplement = $gaps ? ArticleAISupplement::read($pdo, $article) : null;
+            $instructions = __DIR__ . '/../AI/Instructions/' . ($gaps ? 'ArtworkGapsOnly.md' : 'Artwork.md');
             if (!is_readable($instructions)) {
-                throw new RuntimeException('ARTICLES/AI/Instructions/Artwork.md is not installed.');
+                throw new RuntimeException('The selected ARTICLES prompt is not installed.');
             }
 
             $photos = new PdoPhotoLibraryRepository($pdo);
@@ -69,7 +78,8 @@ final class ArticleAIExportEndpoint
             $paletteIds = [];
             $sections = [];
             $originalImages = [];
-            foreach ($article['sections'] ?? [] as $section) {
+            $articleSections = $gaps ? $article['sections'] : ArticleArtworkPalette::compose($article['sections'] ?? []);
+            foreach ($articleSections as $section) {
                 if (!is_array($section)) continue;
                 $clean = self::fields($section, [
                     'id', 'sort_order', 'kind', 'heading', 'heading_level',
@@ -88,7 +98,9 @@ final class ArticleAIExportEndpoint
                 if ($paletteId > 0) $paletteIds[$paletteId] = true;
                 $sections[] = $clean;
             }
-            foreach (['hero_asset_id', 'hero_mobile_asset_id'] as $key) {
+            $heroFields = ['hero_asset_id', 'hero_mobile_asset_id'];
+            if ($gaps) $heroFields[] = 'hero_inset_asset_id';
+            foreach ($heroFields as $key) {
                 $photoId = (int)($article[$key] ?? 0);
                 if ($photoId > 0) self::includePhoto($photoId, $photos, $appRoot, $images, $imageInfo);
             }
@@ -112,6 +124,38 @@ final class ArticleAIExportEndpoint
                 'id', 'title', 'slug', 'dek', 'meta_description',
             ]);
             $editable['sections'] = $sections;
+            $editable['editorial_revision'] = ArticleAIEditorialService::revision($article);
+            $playlist = null;
+            if ($gaps) {
+                $playlist = $supplement['playlist'];
+                $editable['export_mode'] = ArticleAISupplement::MODE;
+                $editable['source_revision'] = $playlist['source_revision'];
+                $editable['kicker'] = $article['kicker'] ?? null;
+                foreach ($playlist['slides'] as &$slide) {
+                    $photoId = (int)($slide['photo_library_id'] ?? 0);
+                    if ($photoId > 0) {
+                        $slide['image_file'] = self::includePhoto($photoId, $photos, $appRoot, $images, $imageInfo);
+                    }
+                }
+                unset($slide);
+                foreach ($imageInfo as $photoId => &$photo) {
+                    $editorial = $supplement['editorial'][$photoId] ?? [];
+                    $description = $editorial['photo_description'] ?? '';
+                    $photo['caption'] = trim($description) !== '' ? $description : $photo['alt_text'];
+                    $photo['design_notes'] = $editorial['design_notes'] ?? null;
+                    $photo['refined_commentary'] = $editorial['refined_commentary'] ?? null;
+                }
+                unset($photo);
+                // Include only changed phrases in the count guidance; article.json holds all saved copy.
+                $countCopy = $playlist['required_collection_copy'];
+                foreach ($article['sections'] as $section) {
+                    $idKey = (int)$section['id'];
+                    $diff = self::changedCopy($countCopy['sections_by_id'][$idKey], $section);
+                    if ($diff) $playlist['collection_updates']['sections_by_id'][$idKey] = $diff;
+                }
+                $playlist['collection_updates']['article'] = self::changedCopy($countCopy['article'], $article);
+                unset($playlist['required_collection_copy']);
+            }
             $context = [
                 'editorial_type' => 'artwork',
                 'source_playlist_id' => $playlistId,
@@ -128,6 +172,7 @@ final class ArticleAIExportEndpoint
                 self::addJSON($zip, 'article.json', $editable);
                 self::addJSON($zip, 'palette.json', $paletteData);
                 self::addJSON($zip, 'source-context.json', $context);
+                if ($playlist !== null) self::addJSON($zip, 'playlist.json', $playlist);
                 $zip->addFile($instructions, 'instructions.md');
                 foreach ($images as $filename => $file) {
                     if (!$zip->addFile($file, $filename)) {
@@ -140,7 +185,7 @@ final class ArticleAIExportEndpoint
             $size = filesize($path);
             if (!$size) throw new RuntimeException('Export ZIP is empty.');
             header('Content-Type: application/zip');
-            header('Content-Disposition: attachment; filename="article-ai-' . $id . '.zip"');
+            header('Content-Disposition: attachment; filename="article-ai-' . $id . ($gaps ? '-gaps-only' : '') . '.zip"');
             header('Content-Length: ' . $size);
             header('Cache-Control: private, no-store');
             readfile($path);
@@ -162,6 +207,12 @@ final class ArticleAIExportEndpoint
         return array_intersect_key($value, array_flip($fields));
     }
 
+    private static function changedCopy(array $expected, array $original): array
+    {
+        return array_filter($expected, static fn($value, $key): bool =>
+            $value !== ($original[$key] ?? null), ARRAY_FILTER_USE_BOTH);
+    }
+
     private static function addJSON(ZipArchive $zip, string $filename, array $data): void
     {
         $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
@@ -171,6 +222,7 @@ final class ArticleAIExportEndpoint
     /** The photo's stored path comes from PHOTOS; never trust client-provided paths. */
     private static function includePhoto(int $id, PdoPhotoLibraryRepository $repo, string $root, array &$images, array &$metadata): string
     {
+        if (isset($metadata[$id])) return $metadata[$id]['file'];
         $row = $repo->findById($id);
         if (!$row) throw new RuntimeException('Photo Library image #' . $id . ' does not exist.');
         $relative = trim((string)($row['rel_path'] ?? ''));

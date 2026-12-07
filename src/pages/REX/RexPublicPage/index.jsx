@@ -6,6 +6,7 @@ import { recordANAEvent } from "@ANA/ANAClient";
 import {
   applySourceToParams,
   getCurrentSourceParam,
+  getJourneyReferrer,
   withSourceParam,
 } from "@helpers/sourceParam";
 import { readRexBootstrap, readRexResponse, RexNotFoundError, REX_UNAVAILABLE } from "@helpers/rexResolution";
@@ -92,6 +93,7 @@ export default function RexPublicPage() {
             throw new Error("REX route destination is missing.");
           }
 
+          const source = getCurrentSourceParam() || (/^\/card\/?(?:[?#]|$)/.test(path) ? "bc" : "");
           recordANAEvent({
             event_key: "visit",
             reservation_id: rex?.reservation_id ?? null,
@@ -99,13 +101,13 @@ export default function RexPublicPage() {
             resource_type: rex?.resource_type ?? null,
             resource_id: rex?.resource_id ?? null,
             experience_key: rex?.experience_key ?? null,
-            src: getCurrentSourceParam() || null,
+            src: source || null,
             session_id: resolveSessionId(),
-            referrer: document.referrer || null,
+            referrer: getJourneyReferrer() || null,
             path,
             payload: {},
           }).finally(() => {
-            window.location.href = withSourceParam(path);
+            window.location.href = withSourceParam(path, source);
           });
 
           return;

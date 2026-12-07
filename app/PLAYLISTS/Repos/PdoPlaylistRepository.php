@@ -21,6 +21,14 @@ use PDO;
 class PdoPlaylistRepository
 
 {
+    public function linkedArticleId(int $playlistId): ?int
+    {
+        $stmt = $this->pdo->prepare('SELECT article_id FROM playlists WHERE playlist_id = ?');
+        $stmt->execute([$playlistId]);
+        $id = (int)$stmt->fetchColumn();
+        return $id > 0 ? $id : null;
+    }
+
     /**
      * Lock this playlist's article association for coordinated article-save transactions.
      * Caller must hold a transaction on the same PDO connection.

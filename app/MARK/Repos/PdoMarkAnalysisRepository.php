@@ -10,9 +10,10 @@ final class PdoMarkAnalysisRepository
 {
     public function __construct(private PDO $pdo) {}
 
-    public function find(string $type, string $mode, int $articleId, int $playlistId): ?array
+    public function find(string $type, string $mode, int $articleId, int $playlistId, bool $lock = false): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT analysis_json FROM mark_analysis_saved WHERE analysis_type = ? AND source_mode = ? AND article_id = ? AND playlist_id = ? LIMIT 1');
+        $forUpdate = $lock && $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $this->pdo->prepare('SELECT analysis_json FROM mark_analysis_saved WHERE analysis_type = ? AND source_mode = ? AND article_id = ? AND playlist_id = ? LIMIT 1' . $forUpdate);
         $stmt->execute([$type, $mode, $articleId, $playlistId]);
         $json = $stmt->fetchColumn();
         return $json === false ? null : json_decode($json, true, 512, JSON_THROW_ON_ERROR);
@@ -43,7 +44,7 @@ final class PdoMarkAnalysisRepository
         ], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
-    public function save(string $type, string $mode, int $articleId, int $playlistId, array $analysis): void
+    public function save(string $type, string $mode, int $articleId, int $playlistId, array $analysis, bool $insertOnly = false): void
     {
         if (!isset($analysis['assets']) || !is_array($analysis['assets']) || count($analysis['assets']) > 300) {
             throw new InvalidArgumentException('Invalid assets array (maximum 300).');
@@ -54,8 +55,9 @@ final class PdoMarkAnalysisRepository
                 throw new InvalidArgumentException('Invalid marketing asset.');
             }
         }
+        $upsert = $insertOnly ? '' : ' ON DUPLICATE KEY UPDATE analysis_json = VALUES(analysis_json), updated_at = CURRENT_TIMESTAMP';
         $stmt = $this->pdo->prepare('INSERT INTO mark_analysis_saved (analysis_type, source_mode, article_id, playlist_id, analysis_json)
-            VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE analysis_json = VALUES(analysis_json), updated_at = CURRENT_TIMESTAMP');
+            VALUES (?, ?, ?, ?, ?)' . $upsert);
         $stmt->execute([$type, $mode, $articleId, $playlistId, json_encode($analysis, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)]);
     }
 }

@@ -67,7 +67,7 @@ final class MarkSourceCollector
         if ($needArticle) {
             $article = ($this->articleProvider)($articleId);
             if (!is_array($article)) {
-                throw new RuntimeException("ARTICLES could not supply article {$articleId}.");
+                throw new MarkExportException("Saved article #{$articleId} could not be found. Select an available article and retry.");
             }
             $articleRecord = isset($article['article']) && is_array($article['article'])
                 ? $article['article'] : $article;
@@ -89,7 +89,7 @@ final class MarkSourceCollector
         if ($needPlaylist) {
             $playlist = ($this->playlistProvider)($playlistId);
             if (!is_array($playlist) || (int) ($playlist['playlist_id'] ?? 0) !== $playlistId) {
-                throw new RuntimeException("PLAYLISTS could not supply playlist {$playlistId}.");
+                throw new MarkExportException("Playlist #{$playlistId} could not be found. Select an available playlist and retry.");
             }
             if (!isset($playlist['slides']) || !is_array($playlist['slides'])) {
                 throw new RuntimeException('PLAYLISTS did not supply ordered slides.');
@@ -119,7 +119,7 @@ final class MarkSourceCollector
         foreach (array_keys($photoIds) as $id) {
             $photo = ($this->photoProvider)($id);
             if (!is_array($photo)) {
-                throw new RuntimeException("PHOTOS could not supply photo {$id}.");
+                throw new MarkExportException("Photo #{$id} could not be found. Check the photo references in the saved article or playlist.");
             }
             if ((int) ($photo['photo_library_id'] ?? $photo['id'] ?? 0) !== $id) {
                 throw new RuntimeException('PHOTOS returned an unexpected photo ID.');

@@ -19,6 +19,7 @@ final class PhotoMarketingSourceService
         return [
             ...$photo,
             'photo_description' => $editorial['photo_description'] ?? null,
+            'design_notes' => $editorial['design_notes'] ?? null,
         ];
     }
 }

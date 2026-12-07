@@ -1,5 +1,5 @@
 import { slidePhotoUrl, nextSlidePhotoUrls, originalPhotoUrl } from "@helpers/imageThumb";
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getIntroLayout } from "../PlayerIntroLayouts/registry";
 import AnimatedHueWheel from "@components/AnimatedHueWheel";
 import BrandBumperLogo from "@components/BrandBumperLogo";
@@ -17,6 +17,11 @@ import "./player.css";
 
 const DEFAULT_TITLE_DELAY_MS = 120;
 const TEXT_AFTER_IMAGE_TITLE_DELAY_MS = 650;
+
+function getSlideIntroLayout(item) {
+  const fallback = item?.type?.toLowerCase().trim() === "text" ? "text" : "default";
+  return getIntroLayout(String(item?.layout || "").toLowerCase().trim() || fallback);
+}
 
 const Player = forwardRef(function Player({
   slides = [],
@@ -59,14 +64,17 @@ const Player = forwardRef(function Player({
   const [cacheBustEnabled, setCacheBustEnabled] = useState(() => getImageRefreshEnabled());
   const [showAdvanceHint, setShowAdvanceHint] = useState(true);
   const [palettePromptReady, setPalettePromptReady] = useState(false);
-  const [currentImageUrl, setCurrentImageUrl] = useState("");
+  const [imageFallback, setImageFallback] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [prevImageUrl, setPrevImageUrl] = useState("");
+  const [prevIntroOpacity, setPrevIntroOpacity] = useState(null);
   const didInitRef = useRef(false);
   const endEmitRef = useRef(null);
   const currentImgRef = useRef(null);
   const prevImgRef = useRef(null);
+  const prevIntroRef = useRef(null);
   const stageRef = useRef(null);
+  const imageFrameRef = useRef(null);
   const playerRootRef = useRef(null);
   const titleRef = useRef(null);
   const didLikeInteractRef = useRef(false);
@@ -75,6 +83,7 @@ function queueFadeReady(img, stageEl) {
     // Ensure at least one paint happens at opacity 0 before we flip to ready.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
+        if (currentImgRef.current !== img) return;
         setFadeReady(true);
         updateOverlayPositions(img, stageEl);
       });
@@ -167,17 +176,24 @@ function queueFadeReady(img, stageEl) {
     }
     if (playbackState !== "playing") return;
     if (activeIndex <= 0) return;
-    const prev = activeIndex - 1;
-    setPrevIndex(activeIndex);
-    if (currentImageUrl) {
+    goToSlide(activeIndex - 1);
+  }
+
+  function goToSlide(nextIndex) {
+    // A second tap while loading should keep the slide already on screen.
+    if (fadeReady || prevIndex === null) {
+      setPrevIndex(activeIndex);
       setPrevImageUrl(currentImageUrl);
+      const canDissolveIntro = introNoImage && titleRef.current && slidePhotoUrl(playItems[nextIndex]);
+      setPrevIntroOpacity(canDissolveIntro ? getComputedStyle(titleRef.current).opacity : null);
     }
-    setActiveIndex(prev);
+    setImageFallback(null);
+    setActiveIndex(nextIndex);
     setTitleVisible(false);
     setTitleReady(false);
     setImageLoaded(false);
     setFadeReady(false);
-    setTitleIndex(prev);
+    setTitleIndex(nextIndex);
     setIsFading(true);
     setTitleFull(false);
   }
@@ -187,6 +203,7 @@ function queueFadeReady(img, stageEl) {
       didInitRef.current = true;
       return;
     }
+    setImageFallback(null);
     setPlaybackMode("all");
     setPlaybackState("playing");
     setActiveIndex(safeStart);
@@ -265,22 +282,11 @@ useEffect(() => {
       return;
     }
 
-    const nextIndex = activeIndex + 1;
-    setPrevIndex(activeIndex);
-    if (currentImageUrl) {
-      setPrevImageUrl(currentImageUrl);
-    }
-    setActiveIndex(nextIndex);
-    setTitleVisible(false);
-    setTitleReady(false);
-    setImageLoaded(false);
-    setFadeReady(false);
-    setTitleIndex(nextIndex);
-    setIsFading(true);
-    setTitleFull(false);
+    goToSlide(activeIndex + 1);
   }
 
 function startPlayback(nextMode, nextIndex = 0) {
+  setImageFallback(null);
   setPlaybackMode(nextMode);
   setPlaybackState("playing");
   setTitleVisible(false);
@@ -326,6 +332,8 @@ function startPlayback(nextMode, nextIndex = 0) {
   const isIntro = currentType === "intro" || currentType === "text";
   const isHueWheel = currentType === "hue-wheel";
   const isBrandBumper = currentType === "brand-bumper";
+  const imageSource = isHueWheel || isBrandBumper ? "" : slidePhotoUrl(currentItem);
+  const currentImageUrl = imageFallback?.source === imageSource ? imageFallback.url : imageSource;
   const brandBumperConfig = useMemo(
     () => parseBrandBumperConfig(currentItem?.body),
     [currentItem?.body]
@@ -335,19 +343,29 @@ function startPlayback(nextMode, nextIndex = 0) {
     [currentItem?.body]
   );
   const introNoImage = isIntro && !currentImageUrl;
-  const textAfterImageTransition = introNoImage && Boolean(prevImageUrl) && isFading;
+  const outgoingImageUrl = prevItem ? prevImageUrl : "";
+  const textAfterImageTransition = introNoImage && Boolean(outgoingImageUrl) && isFading;
   const hasCurrentImageRef = Boolean(currentItem?.image_url);
-  const showImageLoading = playbackState === "playing" && !imageLoaded && !introNoImage && (hasCurrentImageRef || currentImageUrl);
   const shouldShowAdvanceHint =
     showAdvanceHint &&
     playbackState === "playing" &&
     activeIndex === 0 &&
     currentIndex === 0 &&
     (imageLoaded || introNoImage);
-  const introLayoutKey = isIntro
-    ? ((currentItem?.layout || "").toString().toLowerCase().trim() || (currentType === "text" ? "text" : "default"))
+  const IntroRenderer = isIntro ? getSlideIntroLayout(currentItem) : null;
+  const titleDisplayed = imageLoaded && fadeReady && titleVisible && titleReady;
+  const hasPhotoCaption = Boolean(currentImageUrl) && (isIntro || hasOverlayText) && !isHueWheel && !isBrandBumper;
+  const titleCoordinates = {
+    "--player-title-left": `${titlePos.left}px`,
+    "--player-title-top": `${Math.max(0, titlePos.top - subtitleOffset)}px`,
+  };
+  const OutgoingIntroRenderer = prevItem && prevIntroOpacity !== null && !isHueWheel && !isBrandBumper
+    ? getSlideIntroLayout(prevItem)
     : null;
-  const IntroRenderer = isIntro ? getIntroLayout(introLayoutKey) : null;
+  const hasOutgoingLayer = Boolean(outgoingImageUrl || OutgoingIntroRenderer);
+  const crossfade = isFading && Boolean(currentImageUrl) && hasOutgoingLayer;
+  const showImageLoading = playbackState === "playing" && !imageLoaded && !introNoImage &&
+    !hasOutgoingLayer && (hasCurrentImageRef || currentImageUrl);
   const isStarrable = isItemStarrable(currentItem);
   const showPalettePrompt = Boolean(showSlidePalettePrompt) && playbackState === "playing" && isSavedPaletteEligibleItem(currentItem) && imageLoaded && fadeReady;
   const currentKey = getItemKey(currentItem);
@@ -356,14 +374,6 @@ function startPlayback(nextMode, nextIndex = 0) {
     () => buildImageGallerySchema(allItems, galleryName, galleryDescription),
     [allItems, galleryName, galleryDescription]
   );
-
-  useEffect(() => {
-    setCurrentImageUrl(isHueWheel || isBrandBumper ? "" : slidePhotoUrl(currentItem));
-  }, [currentItem?.image_url, currentItem?.photo_library_id, currentItem?.display_image_url, isHueWheel, isBrandBumper]);
-
-  useEffect(() => {
-    setPrevImageUrl(prevItem ? slidePhotoUrl(prevItem) : "");
-  }, [prevItem?.image_url, prevItem?.photo_library_id, prevItem?.display_image_url]);
 
   function withCacheBust(url) {
     if (!url) return url;
@@ -583,11 +593,39 @@ function startPlayback(nextMode, nextIndex = 0) {
   ]);
 
 
+  useLayoutEffect(() => {
+    if (!crossfade || !fadeReady || !imageLoaded) return;
+    const frameElement = imageFrameRef.current;
+    const duration = transitionMode === "cut" ? 200 : 2000;
+    let startedAt;
+    let frame;
+    const step = now => {
+      startedAt ??= now;
+      const elapsed = Math.min(1, (now - startedAt) / duration);
+      // Derive both opacities from one value, including the first and last frame.
+      const progress = elapsed * elapsed * (3 - 2 * elapsed);
+      frameElement.style.setProperty("--player-crossfade", progress);
+      if (elapsed < 1) {
+        frame = requestAnimationFrame(step);
+      } else {
+        frame = requestAnimationFrame(() => {
+          setPrevIndex(null);
+          setIsFading(false);
+        });
+      }
+    };
+    frame = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(frame);
+      frameElement.style.removeProperty("--player-crossfade");
+    };
+  }, [crossfade, fadeReady, imageLoaded, currentIndex, transitionMode]);
+
   useEffect(() => {
-    if (!isFading || !fadeReady || !imageLoaded) return;
+    if (crossfade || !isFading || !fadeReady || !imageLoaded) return;
     let frame;
     const finishWhenTransparent = () => {
-      const outgoing = prevImgRef.current;
+      const outgoing = prevIntroRef.current || prevImgRef.current;
       if (outgoing && Number.parseFloat(getComputedStyle(outgoing).opacity) > 0) {
         frame = requestAnimationFrame(finishWhenTransparent);
         return;
@@ -603,7 +641,7 @@ function startPlayback(nextMode, nextIndex = 0) {
       frame = requestAnimationFrame(finishWhenTransparent);
     }, 2000);
     return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
-  }, [isFading, fadeReady, imageLoaded, currentIndex]);
+  }, [crossfade, isFading, fadeReady, imageLoaded, currentIndex]);
 
   useEffect(() => {
     function handleResize() {
@@ -683,44 +721,63 @@ function startPlayback(nextMode, nextIndex = 0) {
           }
         }}
       >
-        <div className={`player-image-frame${introNoImage ? " is-text-only" : ""}`}>
-          {prevImageUrl && (
-            <img
-              key={`prev-${prevIndex}-${prevImageUrl}`}
-              src={withCacheBust(prevImageUrl)}
-              ref={prevImgRef}
-              onError={() => { const original = originalPhotoUrl(prevItem?.image_url || ""); if (original && original !== prevImageUrl) setPrevImageUrl(original); }}
-              alt=""
-              className={`player-image is-prev${textAfterImageTransition ? " is-exiting-to-text" : ""}${transitionMode === "cut" ? " fade-cut" : ""}${fadeReady ? " fade-out is-ready" : ""}`}
-            />
+        <div ref={imageFrameRef} className={`player-image-frame${introNoImage ? " is-text-only" : ""}${hasPhotoCaption ? " has-photo-caption" : ""}${crossfade ? " is-crossfading" : ""}`}>
+          <div className="player-photo-area">
+            {outgoingImageUrl && (
+              <img
+                key={`prev-${prevIndex}-${outgoingImageUrl}`}
+                src={withCacheBust(outgoingImageUrl)}
+                ref={prevImgRef}
+                onError={() => { const original = originalPhotoUrl(prevItem?.image_url || ""); if (original && original !== outgoingImageUrl) setPrevImageUrl(original); }}
+                alt=""
+                className={`player-image is-prev${textAfterImageTransition ? " is-exiting-to-text" : ""}${transitionMode === "cut" ? " fade-cut" : ""}${fadeReady ? " fade-out is-ready" : ""}`}
+              />
+            )}
+            {currentImageUrl && (
+              <img
+                key={`cur-${currentIndex}-${currentImageUrl}`}
+                src={withCacheBust(currentImageUrl)}
+                alt={currentItem.alt_tag || currentItem.title || currentItem.subtitle || ""}
+                loading="eager"
+                decoding="async"
+                fetchPriority="high"
+                className={`player-image is-current${transitionMode === "cut" ? " fade-cut" : ""}${fadeReady ? " is-ready" : " is-loading"}`}
+                ref={currentImgRef}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  setImageLoaded(true);
+                  queueFadeReady(img, stageRef.current);
+                }}
+                onError={() => {
+                  const original = originalPhotoUrl(currentItem?.image_url || "");
+                    const uncropped = slidePhotoUrl(currentItem, 1920, "original");
+                    const fallback = currentImageUrl === imageSource && uncropped !== imageSource ? uncropped : original;
+                    if (fallback && currentImageUrl !== fallback) {
+                      setImageFallback({ source: imageSource, url: fallback });
+                      return;
+                    }
+                  setImageLoaded(true);
+                  setFadeReady(true);
+                }}
+              />
+            )}
+          </div>
+          {OutgoingIntroRenderer && (
+            <div
+              key={`intro-prev-${prevIndex}`}
+              ref={prevIntroRef}
+              className={`player-prev-intro${transitionMode === "cut" ? " fade-cut" : ""}${fadeReady ? " is-ready" : ""}`}
+              aria-hidden="true"
+            >
+              <div className="player-title is-intro-full is-text-intro" style={{ opacity: prevIntroOpacity }}>
+                <OutgoingIntroRenderer item={prevItem} />
+              </div>
+            </div>
           )}
           {introNoImage && (
             <div
               className={`player-text-slide-backdrop${fadeReady ? " is-ready" : ""}${transitionMode === "cut" ? " fade-cut" : ""}`}
               aria-hidden="true"
-            />
-          )}
-          {currentImageUrl && (
-            <img
-              key={`cur-${currentIndex}-${currentImageUrl}`}
-              src={withCacheBust(currentImageUrl)}
-              alt={currentItem.alt_tag || currentItem.title || currentItem.subtitle || ""}
-              loading="eager"
-              decoding="async"
-              fetchPriority="high"
-              className={`player-image is-current${isFading ? " fade-in" : ""}${transitionMode === "cut" ? " fade-cut" : ""}${fadeReady ? " is-ready" : " is-loading"}`}
-              ref={currentImgRef}
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                setImageLoaded(true);
-                queueFadeReady(img, stageRef.current);
-              }}
-              onError={() => {
-                const original = originalPhotoUrl(currentItem?.image_url || "");
-                if (original && currentImageUrl !== original) { setCurrentImageUrl(original); return; }
-                setImageLoaded(true);
-                setFadeReady(true);
-              }}
             />
           )}
           {false && playbackState === "playing" && !isIntro && isStarrable && imageLoaded && (
@@ -794,17 +851,10 @@ function startPlayback(nextMode, nextIndex = 0) {
             </div>
           )}
 
-          {imageLoaded && fadeReady && titleVisible && titleReady && isIntro && IntroRenderer && (
+          {(titleDisplayed || hasPhotoCaption) && isIntro && IntroRenderer && (
             <div
-              className={`player-title${introNoImage ? " is-intro-full is-text-intro" : " is-static is-intro-image"}`}
-              style={
-                introNoImage
-                  ? undefined
-                  : {
-                      left: titlePos.left,
-                      top: Math.max(0, titlePos.top - subtitleOffset),
-                    }
-              }
+              className={`player-title${introNoImage ? " is-intro-full is-text-intro" : " is-static is-intro-image is-photo-caption"}${titleDisplayed ? "" : " is-waiting"}`}
+              style={introNoImage ? undefined : titleCoordinates}
               ref={titleRef}
             >
               <IntroRenderer item={currentItem} />
@@ -814,13 +864,10 @@ function startPlayback(nextMode, nextIndex = 0) {
             </div>
           )}
 
-          {imageLoaded && fadeReady && hasOverlayText && titleVisible && titleReady && !isIntro && !isHueWheel && !isBrandBumper && (
+          {(titleDisplayed || hasPhotoCaption) && hasOverlayText && !isIntro && !isHueWheel && !isBrandBumper && (
             <div
-              className={`player-title${titleFull ? " is-full" : ""}${titleMode === "static" ? " is-static" : ""}${subtitle ? "" : " no-subtitle"}${title ? "" : " no-title"}`}
-              style={{
-                left: titlePos.left,
-                top: Math.max(0, titlePos.top - subtitleOffset),
-              }}
+              className={`player-title is-photo-caption${titleDisplayed ? "" : " is-waiting"}${titleFull ? " is-full" : ""}${titleMode === "static" ? " is-static" : ""}${subtitle ? "" : " no-subtitle"}${title ? "" : " no-title"}`}
+              style={titleCoordinates}
               ref={titleRef}
             >
               {title ? <span className="player-title-text">{title}</span> : null}
@@ -853,10 +900,10 @@ function startPlayback(nextMode, nextIndex = 0) {
               See colors →
             </button>
           )}
+          {shouldShowAdvanceHint && !isIntro && (
+            <div className="player-advance-hint">Tap to Advance</div>
+          )}
         </div>
-        {shouldShowAdvanceHint && !isIntro && (
-          <div className="player-advance-hint">Tap to Advance</div>
-        )}
       </div>
     </div>
   );

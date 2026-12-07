@@ -160,7 +160,7 @@ private function buildPublicPlaybackPlanFromPlaylistExperience(
     );
     if (!empty($ctas)) {
         $ctas = $this->hydrateArtworkCtas($ctas, $sourceItems);
-        $ctas = $this->hydrateArticleCtas($ctas);
+        $ctas = $this->hydrateArticleCtas($ctas, $playlistId);
     }
     $this->markTiming('load_ctas', $ctaStartedAt);
 
@@ -752,7 +752,7 @@ public function buildPlaybackPlanFromProjectExperience(
         );
         if (!empty($ctas)) {
             $ctas = $this->hydrateArtworkCtas($ctas, $sourceItems);
-            $ctas = $this->hydrateArticleCtas($ctas);
+            $ctas = $this->hydrateArticleCtas($ctas, $playlistId);
         }
         $this->markTiming('load_ctas', $ctaStartedAt);
 
@@ -1422,8 +1422,33 @@ public function buildPlaybackPlanFromProjectExperience(
         return $result;
     }
 
-    private function hydrateArticleCtas(array $ctas): array
+    private function hydrateArticleCtas(array $ctas, int $playlistId): array
     {
+        $resolved = false;
+        $articleUrl = null;
+        foreach ($ctas as $index => $cta) {
+            $action = strtolower(trim((string)($cta['action_key'] ?? $cta['action'] ?? $cta['key'] ?? '')));
+            $params = $this->decodeParams($cta['params'] ?? null);
+            $url = $params['url'] ?? null;
+            if ($action !== 'navigate' || !is_string($url) || !preg_match('/^\{article_url\}(?=[?#]|$)/', $url)) continue;
+
+            if (!$resolved) {
+                $articleId = (new PdoPlaylistRepository($this->pdo))->linkedArticleId($playlistId);
+                $article = $articleId ? (new PdoArticleRepository($this->pdo))->getPublishedArticle($articleId) : null;
+                $slug = trim((string)($article['slug'] ?? ''));
+                if ($slug !== '') $articleUrl = '/articles/' . rawurlencode($slug);
+                $resolved = true;
+            }
+            if ($articleUrl === null) {
+                unset($ctas[$index]);
+                continue;
+            }
+
+            $params['url'] = $articleUrl . substr($url, strlen('{article_url}'));
+            $ctas[$index]['params'] = is_array($cta['params'] ?? null)
+                ? $params
+                : json_encode($params, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        }
         return (new \App\ARTICLES\Services\ArticleLinkService($this->pdo))->hydrate($ctas);
     }
 
@@ -1456,7 +1481,7 @@ public function buildPlaybackPlanFromProjectExperience(
         foreach ($items as $item) {
             if ($item instanceof PlaylistItem) {
                 $item->display_image_url = \App\PHOTOS\Services\PhotoDeliveryService::url(
-                    (int)$item->photo_library_id, (string)$item->image_url
+                    (int)$item->photo_library_id, (string)$item->image_url, crop: 'playlist'
                 );
             }
         }

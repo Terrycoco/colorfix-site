@@ -31,7 +31,7 @@ final class AdminAuthEndpoint
                 $user = $auth->login(
                     (string)($input['email'] ?? ''), (string)($input['password'] ?? ''),
                     filter_var($input['remember'] ?? false, FILTER_VALIDATE_BOOLEAN),
-                    ($input['session_mode'] ?? '') === 'sas'
+                    in_array($input['session_mode'] ?? '', ['device', 'sas'], true)
                 );
                 if (!$user) AdminHttp::respond(['success' => false, 'message' => 'Invalid credentials.'], 401);
                 // The HttpOnly session cookie is the only browser credential.

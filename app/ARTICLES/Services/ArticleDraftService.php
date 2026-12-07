@@ -15,8 +15,6 @@ use InvalidArgumentException;
  */
 final class ArticleDraftService
 {
-    private const PALETTE_EXPLANATION = "The palette isn't intended to match the painting exactly. I worked from a photograph, which can alter the colors, and artists often use many pigments to create what appears to be a single color. Instead, I've chosen paint swatches that capture the overall impression of each color and how they work together.";
-
     /**
      * @param array<string,mixed> $ingredients Snapshot using the legacy ArticleAnalyzer
      *     ingredient names. No live lookup is performed here.
@@ -45,14 +43,11 @@ final class ArticleDraftService
             if ($artist !== '') $intro .= ' by ' . $artist;
             $intro .= '. The following rooms explore the relationships among its colors.';
             $sections[] = $this->section('The inspiration', $intro, (int)($artwork['photo_library_id'] ?? 0));
-            $paletteBody = self::PALETTE_EXPLANATION;
+            $paletteBody = ArticleArtworkPalette::DISCLAIMER;
             $notes = trim((string)($palette['notes'] ?? ''));
             if ($notes !== '') $paletteBody .= "\n\n" . $notes;
-            $sections[] = $this->section('The palette', $paletteBody);
             $paletteId = (int)($palette['palette_id'] ?? 0);
-            if ($paletteId > 0) {
-                $sections[] = $this->section(null, null, null, $paletteId);
-            }
+            $sections[] = $this->section(ArticleArtworkPalette::HEADING, $paletteBody, null, $paletteId > 0 ? $paletteId : null);
         }
 
         // Stable order for ties; source slides already contain prepared photo metadata.

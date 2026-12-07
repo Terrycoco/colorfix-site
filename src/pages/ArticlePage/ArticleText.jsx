@@ -1,3 +1,4 @@
+import headingTag from "./headingTag";
 import "./ArticleGuide.css";
 import ArticleByline from "./ArticleByline";
 
@@ -39,14 +40,19 @@ export function editorialInline(value) {
 
 export default function ArticleText({ section, concluding = false, publishedAt }) {
   if (!section) return null;
-  const body = editorialParagraphs(section.body);
+  const body = section.kind === "list"
+    ? String(section.body ?? "").split(/\n/).map((line) => line.trim()).filter(Boolean)
+    : editorialParagraphs(section.body);
   if (!section.heading && body.length === 0) return null;
+  const Heading = headingTag(section);
   return (
     <section className={`cf-article-guide-text${concluding ? " cf-article-guide-text--closing" : ""}`}>
       <div className="cf-article-guide-text__inner">
         {publishedAt ? <ArticleByline publishedAt={publishedAt} /> : null}
-        {section.heading ? <h2 className="cf-article-guide-text__heading">{section.heading}</h2> : null}
-        {body.map((p, i) => <p className="cf-article-guide-text__paragraph" key={i}>{editorialInline(p)}</p>)}
+        {section.heading ? <Heading className="cf-article-guide-text__heading">{section.heading}</Heading> : null}
+        {section.kind === "list" && body.length > 0
+          ? <ul>{body.map((line, i) => <li className="cf-article-guide-text__paragraph" key={i}>{editorialInline(line)}</li>)}</ul>
+          : body.map((p, i) => <p className="cf-article-guide-text__paragraph" key={i}>{editorialInline(p)}</p>)}
       </div>
     </section>
   );

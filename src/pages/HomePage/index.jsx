@@ -5,6 +5,7 @@ import { API_FOLDER } from '@helpers/config';
 import { useEffect, useState, useRef, useMemo } from 'react';
 import HomeMasonry from './HomeMasonry';
 import { mergeWithInserts } from '@helpers/mergeHelper';
+import { fetchHomeTileOrder, orderHomeTiles, parseHomeTileOrder } from '@helpers/homeTileOrder';
 import TopSpacer from '@layout/TopSpacer';
 import useHashJumpAfterLayout from "@hooks/useHashJumpAfterLayout.js";
 
@@ -29,6 +30,7 @@ const HomePage = () => {
   const [searchItems, setSearchItems] = useState([]);
   const [insertItems, setInsertItems] = useState([]);
   const [frontPageRailItem, setFrontPageRailItem] = useState(null);
+  const [tileOrder, setTileOrder] = useState([]);
   const [meta, setMeta] = useState(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [showSortPeek, setShowSortPeek] = useState(true);
@@ -116,13 +118,17 @@ const HomePage = () => {
 
     try {
       const variant = getFrontPageVariant();
+      const orderRequest = fetchHomeTileOrder(API_FOLDER, controller.signal).catch(() => null);
       const prebuilt = await fetchPrebuiltFrontPage(variant, controller.signal);
       if (activeReqRef.current !== reqId) return;
       if (!prebuilt?.success) {
         throw new Error('Prebuilt front page payload was not successful');
       }
 
+      setTileOrder(parseHomeTileOrder(prebuilt.build_content?.tile_order));
       applyPrebuiltFrontPage(prebuilt, { scrollToTop: true });
+      const order = await orderRequest;
+      if (order && !controller.signal.aborted && activeReqRef.current === reqId) setTileOrder(order);
     } catch (err) {
       if (err?.name === 'AbortError') return;
       console.error('Prebuilt front page unavailable:', err);
@@ -136,8 +142,16 @@ const HomePage = () => {
     if (!isPrebuiltFrontPageRequest(id, paramObj)) return;
 
     try {
-      const prebuilt = await fetchPrebuiltFrontPage(getFrontPageVariant(), null, { cacheBust: true });
+      const reqId = activeReqRef.current;
+      const [prebuilt, order] = await Promise.all([
+        fetchPrebuiltFrontPage(getFrontPageVariant(), null, { cacheBust: true }),
+        fetchHomeTileOrder(API_FOLDER).catch(() => null),
+      ]);
+      if (reqId !== activeReqRef.current) return;
       if (!prebuilt?.success) return;
+      if (order) setTileOrder(previous => (
+        previous.length === order.length && previous.every((key, index) => key === order[index]) ? previous : order
+      ));
       const nextGeneratedAt = String(prebuilt.generated_at || '');
       if (nextGeneratedAt && nextGeneratedAt === frontPageGeneratedAtRef.current) return;
       applyPrebuiltFrontPage(prebuilt);
@@ -162,6 +176,7 @@ const HomePage = () => {
 
       // reset view while loading
       frontPageGeneratedAtRef.current = '';
+      setTileOrder([]);
       setNoResults(false);
       setSearchItems([]);
       setInsertItems([]);
@@ -214,6 +229,9 @@ const HomePage = () => {
 
       const nextInserts = Array.isArray(data.inserts) ? [...data.inserts] : [];
       if (Number(query_id) === FRONT_PAGE_QUERY_ID) {
+        fetchHomeTileOrder(API_FOLDER, controller.signal).then(order => {
+          if (!controller.signal.aborted && activeReqRef.current === reqId) setTileOrder(order);
+        }).catch(() => {});
         const frontPageInsert = await fetchFrontPagePlaylistInsert(controller.signal);
         if (activeReqRef.current !== reqId) return;
         setFrontPageRailItem(frontPageInsert);
@@ -373,10 +391,10 @@ const HomePage = () => {
     : undefined;
 
 
-    const mergedItems = mergeWithInserts(
-        searchItems,
-        insertItems
-        );
+  const mergedItems = useMemo(
+    () => orderHomeTiles(mergeWithInserts(searchItems, insertItems), tileOrder),
+    [searchItems, insertItems, tileOrder],
+  );
 
 
   return (

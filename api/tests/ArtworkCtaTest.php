@@ -57,4 +57,25 @@ $expect($before === $pdo->query('SELECT * FROM photo_library ORDER BY photo_libr
 // A schema-free connection proves unrelated CTAs perform no artwork queries.
 $plain = new PlaylistExperienceService(new PDO('sqlite::memory:'));
 $expect($hydrate->invoke($plain, [$ordinary,$replay], []) === [$ordinary,$replay], 'No artwork lookup without opt-in placeholder');
-echo "PASS: {$checks} artwork CTA checks (SQLite fixtures only)\n";
+
+$pdo->exec("CREATE TABLE playlists (playlist_id INTEGER PRIMARY KEY, article_id INTEGER);
+    CREATE TABLE articles (id INTEGER PRIMARY KEY, slug TEXT, status TEXT);
+    INSERT INTO playlists VALUES (63, 9), (64, 10), (65, NULL), (66, 99), (67, 11);
+    INSERT INTO articles VALUES (9, 'botticelli-anunciation', 'published'), (10, 'editorial-draft', 'draft'),
+        (11, 'another-color-study', 'published');");
+$hydrateArticle = new ReflectionMethod(PlaylistExperienceService::class, 'hydrateArticleCtas');
+$articleCta = $cta;
+$articleCta['params'] = str_replace('/inspired-by/{artwork_id}', '{article_url}', $cta['params']);
+$result = $hydrateArticle->invoke($service, [$replay, $articleCta, $ordinary], 63);
+$params = json_decode($result[1]['params'], true, 512, JSON_THROW_ON_ERROR);
+$expect($params === ['url' => '/articles/botticelli-anunciation?src=pin&playlist={playlist_id}', 'target' => '_self',
+    'preserve_src' => true, 'icon' => 'palette'], 'Open the accompanying article and preserve Navigate settings');
+$expect($result[1]['onclick'] === 'existing_event' && $result[1]['cta_id'] === 42, 'Preserve the CTA and tracking identities');
+$expect($result[0] === $replay && $result[2] === $ordinary, 'Leave unrelated CTAs unchanged');
+$second = $hydrateArticle->invoke($service, [$articleCta], 67);
+$expect(str_starts_with(json_decode($second[0]['params'], true)['url'], '/articles/another-color-study?'), 'Resolve each playlist independently');
+foreach ([64, 65, 66, 99] as $id) {
+    $expect($hydrateArticle->invoke($service, [$articleCta, $ordinary], $id) === [$ordinary], 'Hide unavailable linked article for playlist ' . $id);
+}
+$expect($hydrateArticle->invoke($plain, [$ordinary, $replay], 63) === [$ordinary, $replay], 'No linked article lookup for other CTAs');
+echo "PASS: {$checks} artwork and linked article CTA checks (SQLite fixtures only)\n";

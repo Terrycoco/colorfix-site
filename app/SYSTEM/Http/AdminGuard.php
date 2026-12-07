@@ -26,10 +26,21 @@ final class AdminGuard
 
     public static function requireAdmin(PDO $pdo): array
     {
+        return self::requireAuthenticatedRequest($pdo, false);
+    }
+
+    /** Only call from an OAuth return endpoint that validates one-time session state. */
+    public static function requireOAuthCallback(PDO $pdo): array
+    {
+        return self::requireAuthenticatedRequest($pdo, true);
+    }
+
+    private static function requireAuthenticatedRequest(PDO $pdo, bool $allowOAuthNavigation): array
+    {
         try {
             $user = AdminAuthService::fromPdo($pdo)->currentUser(true);
             if (!$user) AdminHttp::respond(['ok' => false, 'error' => 'Unauthorized'], 401);
-            AdminHttp::requireSameOrigin();
+            AdminHttp::requireSameOrigin($allowOAuthNavigation);
             return $user;
         } catch (Throwable $e) {
             error_log('SYSTEM admin guard: ' . $e->getMessage());

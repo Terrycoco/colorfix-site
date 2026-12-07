@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\PUB\Repos;
 
+use App\PUB\Analyze\MarkMediaIdentity;
+use App\PUB\Create\Video\PdoVideoJobRepository;
 use PDO;
 use App\PUB\Contracts\PubContract;
 use RuntimeException;
@@ -532,6 +534,11 @@ final class PdoPubAssetRepository
                     $asset
                 );
 
+            if (isset($asset['mark_media_key'])) {
+                $stmt = $this->pdo->prepare('UPDATE pub_assets SET mark_media_key = ? WHERE pub_asset_id = ?');
+                $stmt->execute([$asset['mark_media_key'], $pubAssetId]);
+            }
+
             $this->saveOrder(
                 $pubAssetId,
 
@@ -648,11 +655,30 @@ final class PdoPubAssetRepository
         }
 
 
-        $this->pdo
-            ->beginTransaction();
+        $ownsTransaction = !$this->pdo->inTransaction();
+        if ($ownsTransaction) $this->pdo->beginTransaction();
 
 
         try {
+            if (isset($asset['mark_media_key'])) {
+                $lock = $this->pdo->prepare(
+                    'SELECT *, shipping_receipt IS NOT NULL AS has_shipping_receipt
+                     FROM pub_assets WHERE pub_asset_id = ? FOR UPDATE'
+                );
+                $lock->execute([$pubAssetId]);
+                $current = $lock->fetch(PDO::FETCH_ASSOC);
+                if (!$current || !self::canReplaceMarkMedia($current)
+                    || $current['source_type'] !== $asset['source_type']
+                    || (int)$current['source_id'] !== (int)$asset['source_id']
+                    || $current['asset_type'] !== $asset['asset_type']
+                    || (int)$current['pub_run_id'] > (int)$asset['pub_run_id']
+                    || $current['pipeline_stage'] === 'creating'
+                    || ($current['mark_media_key'] !== null && $current['mark_media_key'] !== $asset['mark_media_key'])) {
+                    throw new RuntimeException('The MARK asset changed or is being created. Run Analyze again when it is ready.');
+                }
+                $this->pdo->prepare('UPDATE pub_assets SET mark_media_key = ? WHERE pub_asset_id = ?')
+                    ->execute([$asset['mark_media_key'], $pubAssetId]);
+            }
             /*
              * The workbench Box is authoritative for outside copy.
              * ANALYZE may have inherited these values from a predecessor,
@@ -706,6 +732,9 @@ final class PdoPubAssetRepository
                             NULL,
 
                         production_signature =
+                            NULL,
+
+                        retry_after =
                             NULL,
 
                         stage_note =
@@ -857,17 +886,13 @@ final class PdoPubAssetRepository
             );
 
 
-            $this->pdo
-                ->commit();
+            if ($ownsTransaction) $this->pdo->commit();
 
 
             return $pubAssetId;
 
         } catch (Throwable $e) {
-            if (
-                $this->pdo
-                    ->inTransaction()
-            ) {
+            if ($ownsTransaction && $this->pdo->inTransaction()) {
                 $this->pdo
                     ->rollBack();
             }
@@ -922,16 +947,10 @@ final class PdoPubAssetRepository
             );
 
 
-        if (
-            !in_array(
-                $stage,
-                [
-                    'creating',
-                    'created',
-                ],
-                true
-            )
-        ) {
+        $acceptedStages = isset($asset['mark_media_key'])
+            ? ['creating', 'created', 'packing', 'pending', 'packed', 'queued']
+            : ['creating', 'created'];
+        if (!in_array($stage, $acceptedStages, true)) {
             return false;
         }
 
@@ -2875,6 +2894,7 @@ public function updateOrder(
                     search_title,
                     description,
                     pingback,
+                    mark_media_key,
 
                     file_path,
                     url,
@@ -2951,6 +2971,7 @@ public function updateOrder(
                     search_title,
                     description,
                     pingback,
+                    mark_media_key,
 
                     file_path,
                     url,
@@ -4477,6 +4498,112 @@ public function updateOrder(
 
 
         return $result;
+    }
+
+    /** Match known MARK and legacy work, including assets that have already shipped. */
+    public function findMarkMedia(int $playlistId, string $type, ?int $photoId, string $key, ?string $file = null): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT a.pub_asset_id, a.pub_run_id, a.pipeline_stage, a.mark_media_key, a.pingback, a.dispatched_at,
+                    a.shipping_receipt IS NOT NULL AS has_shipping_receipt, o.ingredients
+             FROM pub_assets a LEFT JOIN pub_asset_orders o ON o.pub_asset_id = a.pub_asset_id
+             WHERE a.source_type = 'playlist' AND a.source_id = ? AND a.asset_type = ?
+             ORDER BY a.pub_asset_id DESC"
+        );
+        $stmt->execute([$playlistId, $type]);
+        $match = $ambiguous = null;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ($row['mark_media_key'] !== null) {
+                if ($row['mark_media_key'] === $key) {
+                    if (!self::canReplaceMarkMedia($row)) return $row;
+                    if (($match['mark_media_key'] ?? null) === null) $match = $row;
+                }
+                continue;
+            }
+            $ingredients = json_decode((string)$row['ingredients'], true);
+            $subject = (int)($ingredients['source']['photo_library_id'] ?? 0);
+            if ($photoId === null || $subject === $photoId || (!$subject && $file && ($ingredients['source']['file_path'] ?? null) === $file)) {
+                if (!self::canReplaceMarkMedia($row)) return $row;
+                $match ??= $row;
+            } elseif (!$subject && !self::canReplaceMarkMedia($row)) {
+                $row['ambiguous'] = true;
+                $ambiguous ??= $row;
+            }
+        }
+        return $ambiguous ?? $match;
+    }
+
+    public static function canReplaceMarkMedia(array $row): bool
+    {
+        return empty($row['ambiguous']) && empty($row['has_shipping_receipt']) && empty($row['dispatched_at'])
+            && !in_array($row['pipeline_stage'], ['shipping', 'shipped', 'published', 'dispatched'], true);
+    }
+
+    /** Caller holds a transaction and the current saved MARK analysis. */
+    public function removeSupersededMarkAssets(array $scope, array $recommended, int $runId): array
+    {
+        $playlistId = (int)$scope['playlist_id'];
+        $lock = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $this->pdo->prepare(
+            "SELECT a.*, a.shipping_receipt IS NOT NULL AS has_shipping_receipt, o.ingredients
+             FROM pub_assets a JOIN pub_asset_orders o USING (pub_asset_id)
+             WHERE a.source_type = 'playlist' AND a.source_id = ? AND a.pub_run_id <= ?
+             ORDER BY a.pub_asset_id" . $lock
+        );
+        $stmt->execute([$playlistId, $runId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $currentMedia = [];
+        foreach ($rows as $row) {
+            if ((int)$row['pub_run_id'] === $runId && $row['mark_media_key'] !== null) {
+                $ingredients = json_decode((string)$row['ingredients'], true);
+                if (MarkMediaIdentity::sameAnalysis($ingredients['mark_order'] ?? [], $scope)) {
+                    $currentMedia[$row['mark_media_key']] = true;
+                }
+            }
+        }
+        $removed = [];
+        foreach ($rows as $row) {
+            if ((int)$row['pub_run_id'] === $runId || !self::canReplaceMarkMedia($row)) continue;
+            $ingredients = json_decode((string)$row['ingredients'], true);
+            $mark = $ingredients['mark_order'] ?? [];
+            if (!MarkMediaIdentity::sameAnalysis($mark, $scope)) continue;
+            $type = $row['asset_type'];
+            $photo = $type === 'youtube_video' ? null : (int)($ingredients['source']['photo_library_id'] ?? 0);
+            if ($photo === 0) continue;
+            $key = $row['mark_media_key'] ?? MarkMediaIdentity::key($playlistId, $type, $photo);
+            if (isset($recommended[$key]) && !isset($currentMedia[$key])) continue;
+            $id = (int)$row['pub_asset_id'];
+            if ($type === 'youtube_video') {
+                (new PdoVideoJobRepository($this->pdo))->failActiveJobsForAsset(
+                    $id, 'Superseded by the saved MARK recommendations.'
+                );
+            }
+            $this->deleteOrder($id);
+            $this->pdo->prepare('DELETE FROM pub_assets WHERE pub_asset_id = ?')->execute([$id]);
+            $removed[] = $row;
+        }
+        return $removed;
+    }
+
+    public function lockYouTubeThumbnailAsset(int $id): array
+    {
+        $stmt = $this->pdo->prepare("SELECT *, shipping_receipt IS NOT NULL AS has_shipping_receipt
+            FROM pub_assets WHERE pub_asset_id = ? AND asset_type = 'youtube_video' FOR UPDATE");
+        $stmt->execute([$id]);
+        $asset = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$asset || !self::canReplaceMarkMedia($asset) || empty($asset['file_path'])
+            || !in_array($asset['pipeline_stage'], ['created', 'packing', 'pending', 'packed', 'queued'], true)) {
+            throw new RuntimeException('A thumbnail can be changed on a finished, unpublished YouTube video.');
+        }
+        return $asset;
+    }
+
+    public function saveYouTubeThumbnail(int $id, array $order, array $thumbnail): void
+    {
+        $this->saveOrder($id, $order['creator_key'], $order['ingredients']);
+        $stmt = $this->pdo->prepare("UPDATE pub_assets SET thumbnail_file_path=?, thumbnail_url=?,
+            approved=0, pipeline_stage='created', package=NULL, retry_after=NULL, stage_note=NULL WHERE pub_asset_id=?");
+        $stmt->execute([$thumbnail['file_path'], $thumbnail['url'], $id]);
     }
 
 

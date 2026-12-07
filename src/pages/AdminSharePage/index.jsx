@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { API_FOLDER } from "@helpers/config";
 import { canUseNativeShare, copyShareText, openNativeShare, openTextShare } from "@helpers/shareUrls";
+import { sharePageUrl } from "@helpers/sourceParam";
 import EmailShareModal from "@components/EmailShareModal/EmailShareModal";
 import "./admin-share.css";
 
@@ -120,7 +121,7 @@ function buildShareLink(assetType, item) {
       if (item.audience && item.audience !== "any") {
         url.searchParams.set("aud", item.audience);
       }
-      return url.toString();
+      return sharePageUrl(url.toString());
     }
 
     const params = new URLSearchParams();
@@ -128,18 +129,18 @@ function buildShareLink(assetType, item) {
     if (item.audience && item.audience !== "any") {
       params.set("aud", item.audience);
     }
-    return `${window.location.origin}/share/playlist.php?${params.toString()}`;
+    return sharePageUrl(`${window.location.origin}/share/playlist.php?${params.toString()}`);
   }
 
   if (assetType === "saved_palette") {
     if (!item.palette_hash) return "";
-    return `${window.location.origin}/palette/${encodeURIComponent(item.palette_hash)}/share`;
+    return sharePageUrl(`${window.location.origin}/palette/${encodeURIComponent(item.palette_hash)}/share`);
   }
 
   if (!item.id) return "";
   const params = new URLSearchParams({ set: String(item.id) });
   if (item.version) params.set("set_v", String(item.version));
-  return `${window.location.origin}/picker?${params.toString()}`;
+  return sharePageUrl(`${window.location.origin}/picker?${params.toString()}`);
 }
 
 function buildEmailDefaults(assetType, item, shareLink) {

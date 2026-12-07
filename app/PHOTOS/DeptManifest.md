@@ -1,4 +1,4 @@
-UPDATED: 2026-11-26 11:02:02 PST
+UPDATED: 2026-12-03 11:40:01 PST
 
 # PHOTOS — Department Contract
 
@@ -32,9 +32,16 @@ Names below are relative to `App\PHOTOS`; service files are in `Services/`. Unle
 Construct `PhotoCropService(Repos\PdoPhotoCropRepository $repository)`; that repository takes PDO.
 
 - `presets(): array` returns the keyed preset registry; `preset(string $type): array` returns `{label,width,height,default}`. Types: `swatch`, `yt_landscape`, `yt_portrait`, `square`, `pinterest`; unknown type throws `InvalidArgumentException`.
-- `getCrop(int $photoLibraryId, int $imageWidth, int $imageHeight, ?string $type = null): array` returns photo ID, crop type, `is_custom`, and normalized `crop_x/crop_y/crop_width/crop_height`. No saved row yields centered geometry; omitted type defaults to `yt_landscape`.
+- `getCrop(int $photoLibraryId, int $imageWidth, int $imageHeight, ?string $type = null): array` returns photo ID, crop type, `is_custom`, boolean `use_for_playlist`, and normalized `crop_x/crop_y/crop_width/crop_height`. With no saved row it returns centered geometry and an unchecked playlist flag. The default type is `yt_landscape`.
+- `getPlaylistCrop(int $photoLibraryId, int $imageWidth, int $imageHeight): ?array` returns the selected saved crop with its existing preset and normalized geometry, or null when no crop is selected.
 - `centerCrop(int $imageWidth, int $imageHeight, ?string $type = null): array` returns those four geometry fields without writing.
 - `saveCrop(int $photoLibraryId, string $type, array $crop, int $imageWidth, int $imageHeight): array` validates bounds and pixel-space aspect ratio, stores an override, returns `getCrop()` shape. `resetCrop(int $photoLibraryId, string $type): void` removes it. Invalid geometry/IDs/types throw `InvalidArgumentException`. Caller supplies trusted original dimensions and edit permission. The HTTP crop endpoint also invalidates derivatives; direct callers needing invalidation use the operation below.
+
+The **Use For Playlist** checkbox applies to the photo wherever it appears in a playlist. `photo_crops.use_for_playlist` stores `1` for the selected row and `NULL` for unchecked rows. The unique key `uq_photo_crops_playlist_selection` on `(photo_library_id, use_for_playlist)` enforces one selection per photo. Apply `2026_12_03_001_set_playlist_crop_on_photo_crops.sql` before deploying this feature.
+
+The admin crop endpoint at `/api/v2/admin/photo-library/crop.php` accepts an optional boolean `use_for_playlist` on `action=save`. Sending `true` selects that crop and clears any previous selection. Sending `false` clears the selection if it belongs to the crop being saved. Omitting the field preserves the current choice. Reset deletes the crop row and clears its selection if it was checked. The **Original (full photo)** format previews the uncropped image and requires **Use For Playlist** to be checked before saving. The dialog sends `action=use_original` with `use_for_playlist=true`; this clears the playlist selection and keeps all saved crops. The endpoint locks the source photo row, commits the change, then invalidates derivatives.
+
+`PdoPhotoCropRepository::findPlaylistCrop()` reads the selected row. `find()` and `findAllForPhoto()` expose the stored flag alongside crop geometry. `setPlaylistUse()` requires the caller's transaction, a lock on the source photo row, and an existing saved crop of the requested type.
 
 `PhotoDeliveryService` has static methods:
 
@@ -43,7 +50,7 @@ Construct `PhotoCropService(Repos\PdoPhotoCropRepository $repository)`; that rep
 - `isPublic(array $photo): bool`: Gallery flag set, no client, active/non-retired, permission neither requested nor declined. This is photo-delivery eligibility, not a universal Gallery query policy.
 - `authorized(array $photo, array $query, bool $admin, ?int $now = null): bool`: accepts admin, public eligibility, or a valid capability; `$query` supplies `expires/signature`.
 
-`PhotoThumbnailService::get(int $photoId, int $width, int $quality, string $root, string $cropType = 'swatch', string $fit = 'width'): array` returns `{path,mime,is_custom,optimized}` and fallback `requires_crop`. Root is the local document root; supported fit modes are `width` and `inside`. Produces bounded WebP/PNG derivatives without upscaling; optimized dimensions cap at 1920px. Only saved crop overrides are rendered; absent overrides preserve composition. `original` bypasses crops. Invalid arguments throw `InvalidArgumentException`, unavailable sources `OutOfBoundsException`; conversion/resource/color-management/lock failures can return original bytes with `optimized=false`. This service does not authorize access. Static `invalidate(int $id, string $root): void` removes derivatives, not originals.
+`PhotoThumbnailService::get(int $photoId, int $width, int $quality, string $root, string $cropType = 'swatch', string $fit = 'width'): array` returns `{path,mime,is_custom,optimized}` and fallback `requires_crop`. Root is the local document root; supported fit modes are `width` and `inside`. Produces bounded WebP/PNG derivatives without upscaling; optimized dimensions cap at 1920px. Only saved crop overrides are rendered; absent overrides preserve composition. `original` bypasses crops. The delivery alias `playlist` uses the selected saved crop at its own aspect ratio, or the original framing when no crop is selected. Invalid arguments throw `InvalidArgumentException`, unavailable sources `OutOfBoundsException`; conversion/resource/color-management/lock failures can return original bytes with `optimized=false`. This service does not authorize access. Static `invalidate(int $id, string $root): void` removes derivatives, not originals.
 
 `GET/HEAD /api/v2/image-thumb.php` delegates to `Endpoints\PhotoThumbnailEndpoint::handle(PDO $pdo, string $root): void`, checks access before cache access, and reports `X-PHOTOS-Optimized`. Original fallback can be HTTP 200; fallback requiring an unapplied custom crop is 503. Invalid input is 400, unavailable/unauthorized source 404. Conditional requests can return 304. Direct cache-directory web access must remain blocked. Full artwork display uses `original`/`inside`; saved gallery crops remain separate.
 
@@ -85,3 +92,5 @@ Admin HTTP adapters under `Endpoints/` retain these static entry points: `PhotoC
 PHOTOS uses PDO, SYSTEM authentication, `App\Lib\EnvLoader`, local image/filesystem facilities, and existing shared asset/client/PhotoLibrary/alt-text services. Imagick/GD and appropriate color profiles determine whether safe optimization is available; callers must support original fallback. ARTICLES, ARTWORK, PALETTES, PLAYLISTS, MARK and PUB consume these capabilities.
 
 Read-only cross-department joins for search and usage reporting remain permitted under SystemManifest. Existing replacement/merge code also updates external asset/playlist/reference records as part of its coordinated lifecycle operation; these are transitional implementation dependencies, not ownership of those domains or permission for new cross-department writes. Repository public-artwork filters differ from signed-delivery eligibility as stated above. Preserve that distinction rather than claiming one uniform public-photo policy. Transaction-owning deletion, replacement and Main-photo attachment cannot participate in an already-open coordinator transaction; inspiration and merge can.
+
+`PhotoMarketingSourceService::get(photoLibraryId)` exposes Photo Editorial design notes alongside the description for MARK production selection. `PhotoCropService::fromPdo(PDO)` is the owner entry point for PUB to read the saved Pinterest crop at render time.

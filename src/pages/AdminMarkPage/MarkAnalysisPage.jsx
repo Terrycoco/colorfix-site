@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdminButton,
   AdminField,
@@ -16,6 +16,7 @@ const SAVED_URL = '/api/v2/admin/mark/analysis.php';
 const PLAYLISTS_URL = '/api/v2/admin/playlists/list.php';
 const ARTICLES_URL = '/api/v2/admin/articles/list.php';
 const CHANNELS = ['google', 'pinterest', 'youtube'];
+const GAPS_ONLY = 'gaps_only';
 const MODES = [
   { value: 'article', label: 'Article' },
   { value: 'playlist', label: 'Playlist' },
@@ -26,6 +27,17 @@ const hasArticle = mode => mode !== 'playlist';
 const hasPlaylist = mode => mode !== 'article';
 const sortByHandle = (a, b) => String(a.handle || a.slug || a.title || a.name || '').localeCompare(String(b.handle || b.slug || b.title || b.name || ''), undefined, { sensitivity: 'base', numeric: true });
 const format = value => value == null ? '' : Array.isArray(value) ? value.join(', ') : String(value);
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 
 function validateImported(payload, selection) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -41,8 +53,16 @@ function validateImported(payload, selection) {
   if (hasPlaylist(selection.mode) && Number(payload.playlist_id) !== Number(selection.playlistId)) {
     throw new Error('Playlist ID does not match the selected asset.');
   }
+  if (payload.analysis_type && payload.analysis_type !== selection.analysisType) {
+    throw new Error('This response belongs to a different analysis type.');
+  }
+  const gaps = selection.exportMode === GAPS_ONLY || payload.export_mode === GAPS_ONLY || Object.hasOwn(payload, 'gaps_revision');
+  if (gaps && (payload.export_mode !== GAPS_ONLY || typeof payload.gaps_revision !== 'string')) {
+    throw new Error('A Gaps Only import must include the export_mode and gaps_revision from its package.');
+  }
   const allowed = new Set(selection.channels);
   for (const [index, asset] of payload.assets.entries()) {
+    if (gaps && asset && Object.hasOwn(asset, 'existing_asset_index')) continue;
     if (!asset || typeof asset !== 'object' || !allowed.has(asset.destination)) {
       throw new Error(`Asset ${index + 1} has an invalid/unselected marketing destination.`);
     }
@@ -50,7 +70,20 @@ function validateImported(payload, selection) {
       throw new Error(`Asset ${index + 1} is missing a recipe/type or its copy fields.`);
     }
   }
-  return payload;
+  const analysis = { ...payload, source_mode: selection.mode };
+  delete analysis.gapsProposal;
+  return analysis;
+}
+
+async function postAnalysis(body) {
+  const response = await fetch(SAVED_URL, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save or validate MARK analysis.');
+  return result;
 }
 
 /** Read mark_analysis.json from the AI return ZIP, without adding a JS dependency. */
@@ -260,7 +293,7 @@ function AssetSearch({ label, items, selectedId, onSelect, getId, getLabel, getS
 }
 
 /** One source selection, one AI package, one consolidated returned asset list. */
-export default function MarkAnalysisPage({ active = true, draft, setDraft, saveActionRef }) {
+export default function MarkAnalysisPage({ active = true, draft, setDraft, saveActionRef, handoff }) {
   const [mode, setMode] = useState('playlist');
   const [analysisType, setAnalysisType] = useState('artwork');
   const [articleId, setArticleId] = useState('');
@@ -274,11 +307,18 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [exportMode, setExportMode] = useState('full');
   const fileRef = useRef(null);
+  const savedLoad = useRef(null);
   const allowedChannels = useMemo(() => CHANNELS.filter(ch => ch === 'pinterest' || (ch === 'google' && hasArticle(mode)) || (ch === 'youtube' && hasPlaylist(mode))), [mode]);
   const selectedChannels = channels.filter(ch => allowedChannels.includes(ch));
   const ready = (!hasArticle(mode) || positiveId(articleId)) && (!hasPlaylist(mode) || positiveId(playlistId)) && selectedChannels.length > 0;
-  const chosen = { mode, articleId, playlistId, channels: selectedChannels };
+  const chosen = { mode, articleId, playlistId, channels: selectedChannels, analysisType, exportMode };
+  const selectionKey = JSON.stringify(chosen);
+  const activeSelection = useRef(selectionKey);
+  activeSelection.current = selectionKey;
 
   useEffect(() => {
     let active = true;
@@ -323,25 +363,26 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
   // Changing selection clears the local draft; import always replaces it locally.
   useEffect(() => {
     if (!ready) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    savedLoad.current = controller;
     const params = new URLSearchParams({ analysis_type: analysisType, source_mode: mode });
     if (hasArticle(mode)) params.set('article_id', articleId);
     if (hasPlaylist(mode)) params.set('playlist_id', playlistId);
-    fetch(`${SAVED_URL}?${params}`, { credentials: 'include' })
+    fetch(`${SAVED_URL}?${params}`, { credentials: 'include', signal: controller.signal })
       .then(async response => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load saved MARK analysis.');
         return data;
       })
       .then(data => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (data.item) {
           setDraft(data.item);
           setNotice('Previously saved marketing analysis loaded.');
         }
       })
-      .catch(failure => { if (!cancelled) setError(failure.message); });
-    return () => { cancelled = true; };
+      .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
   }, [analysisType, mode, articleId, playlistId]);
 
   async function saveAnalysis() {
@@ -350,14 +391,10 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
     setError('');
     setNotice('');
     try {
-      const response = await fetch(SAVED_URL, {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ analysis_type: analysisType, ...draft }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save MARK analysis.');
-      setNotice(`${draft.assets.length} marketing recommendations saved to MARK.`);
+      const proposal = draft.gapsProposal;
+      const result = await postAnalysis({ ...(proposal || draft), analysis_type: analysisType });
+      if (proposal) setDraft(result.item);
+      setNotice(proposal ? 'Missing copy saved to MARK.' : `${draft.assets.length} marketing recommendations saved to MARK.`);
     } catch (failure) {
       setError(failure.message || 'Save failed. Your imported analysis is still in the editor.');
     } finally {
@@ -384,30 +421,106 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
     setDraft(null);
   }
 
-  function exportPackage() {
-    if (!ready) return;
-    const params = new URLSearchParams({ analysis_type: analysisType.trim(), source_mode: mode, channels: selectedChannels.join(',') });
-    if (hasArticle(mode)) params.set('article_id', articleId);
-    if (hasPlaylist(mode)) params.set('playlist_id', playlistId);
-    window.location.assign(`${EXPORT_URL}?${params.toString()}`);
-    setNotice('AI ZIP requested. It contains PROMPT.md, source.json, and the referenced images.');
-    setError('');
-  }
+  const exportPackage = useCallback(async (selection, signal) => {
+    const params = new URLSearchParams({ analysis_type: selection.analysisType, source_mode: selection.mode, channels: selection.channels.join(',') });
+    if (hasArticle(selection.mode)) params.set('article_id', selection.articleId);
+    if (hasPlaylist(selection.mode)) params.set('playlist_id', selection.playlistId);
+    if (selection.exportMode === GAPS_ONLY) params.set('export_mode', GAPS_ONLY);
+    setExporting(true);
+    setExportError('');
+    setNotice('');
+    try {
+      const response = await fetch(`${EXPORT_URL}?${params.toString()}`, { credentials: 'include', signal });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        const fallback = response.status === 401
+          ? 'Your admin session expired. Sign in again, then retry the export.'
+          : `MARK could not export the AI package (HTTP ${response.status}).`;
+        throw new Error(result?.error || fallback);
+      }
+      if (response.redirected || !/^application\/zip(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
+        throw new Error('The server did not return an AI ZIP. Check your admin session and retry.');
+      }
+      const blob = await response.blob();
+      if (signal?.aborted) return;
+      if (blob.size === 0) throw new Error('MARK returned an empty AI ZIP. Retry the export.');
+      const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+\.zip)"/i)?.[1];
+      downloadBlob(blob, filename || 'mark-ai-package.zip');
+      setNotice('AI package downloaded. It contains the prompt, saved source content, and supporting images.');
+    } catch (failure) {
+      if (!signal?.aborted) setExportError(failure instanceof TypeError ? 'Could not reach MARK to download the ZIP. Check your connection and retry.' : failure.message);
+    } finally {
+      if (!signal?.aborted) setExporting(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!handoff) return;
+    const controller = new AbortController();
+    setExporting(!handoff.selection);
+    setExportError('');
+    const settings = handoff.selection
+      ? Promise.resolve({ ...handoff.selection, channels: CHANNELS.filter(channel =>
+          channel === 'pinterest' || (channel === 'google' && hasArticle(handoff.selection.source_mode)) ||
+          (channel === 'youtube' && hasPlaylist(handoff.selection.source_mode))) })
+      : fetch(`${SAVED_URL}?article_handoff=${encodeURIComponent(handoff.articleId)}`, { credentials: 'include', signal: controller.signal })
+          .then(async response => {
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error || 'Could not prepare the MARK handoff.');
+            return result.item;
+          });
+    settings.then(async item => {
+        if (controller.signal.aborted) return;
+        const selection = {
+          mode: item.source_mode, articleId: item.article_id ? String(item.article_id) : '', playlistId: item.playlist_id ? String(item.playlist_id) : '',
+          analysisType: item.analysis_type, channels: item.channels, exportMode: handoff.exportMode,
+        };
+        if (item.article_title) {
+          setArticles(current => current.some(article => Number(article.id) === Number(item.article_id))
+            ? current : [...current, { id: item.article_id, title: item.article_title }]);
+        }
+        if (item.playlist_title) {
+          setPlaylists(current => current.some(playlist => Number(playlist.playlist_id ?? playlist.id) === Number(item.playlist_id))
+            ? current : [...current, { playlist_id: item.playlist_id, title: item.playlist_title }]);
+        }
+        setMode(selection.mode);
+        setArticleId(selection.articleId);
+        setPlaylistId(selection.playlistId);
+        setAnalysisType(selection.analysisType);
+        setChannels(selection.channels);
+        setExportMode(selection.exportMode);
+        setDraft(null);
+        if (!handoff.selection) await exportPackage(selection, controller.signal);
+      })
+      .catch(failure => {
+        if (controller.signal.aborted) return;
+        setExportError(failure.message || 'The article was saved, but MARK could not prepare the handoff.');
+        setExporting(false);
+      });
+    return () => controller.abort();
+  }, [handoff, exportPackage, setDraft]);
 
   async function importAnalysis(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    savedLoad.current?.abort();
     try {
       const isZip = /\.zip$/i.test(file.name);
       const isJson = /\.json$/i.test(file.name);
       if (!isZip && !isJson) throw new Error('Choose a ZIP containing mark_analysis.json, or a JSON file.');
       const imported = isZip ? await readMarkAnalysisZip(file) : JSON.parse(await file.text());
       const payload = validateImported(imported, chosen);
-      setDraft(payload);
+      const proposal = payload.export_mode === GAPS_ONLY ? { ...payload, analysis_type: analysisType } : null;
+      if (proposal) delete proposal.action;
+      const result = proposal ? await postAnalysis({ ...proposal, action: 'preview' }) : null;
+      if (activeSelection.current !== selectionKey) return;
+      setDraft(proposal ? { ...result.item, gapsProposal: proposal } : payload);
       setEditingIndex(null);
       setError('');
-      setNotice(`${payload.assets.length} proposed marketing assets imported for review. Use SAVE in the green bar to keep them in MARK; nothing has been sent to CHEF.`);
+      setNotice(proposal
+        ? 'Gaps Only import validated. Review the combined copy and use SAVE to keep the additions.'
+        : `${payload.assets.length} proposed marketing assets imported for review. Use SAVE in the green bar to keep them in MARK; nothing has been sent to CHEF.`);
     } catch (failure) {
       setError(failure.message || 'Could not import AI analysis.');
       setNotice('');
@@ -416,15 +529,7 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
 
   function downloadCorrectedZip() {
     if (!draft) return;
-    const blob = makeJsonZip(draft);
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'MARK_Analysis_Corrected.zip';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    downloadBlob(makeJsonZip(draft), 'MARK_Analysis_Corrected.zip');
     setNotice('Corrected JSON exported as ZIP. Nothing has been saved to MARK or CHEF.');
   }
 
@@ -442,6 +547,12 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
               <option value="artwork">Artwork</option>
               <option value="makeover">Makeover</option>
               <option value="teaching">Teaching</option>
+            </select>
+          </AdminField>
+          <AdminField label="Export mode">
+            <select className="admin-field__control" value={exportMode} onChange={event => setExportMode(event.target.value)}>
+              <option value="full">Full</option>
+              <option value={GAPS_ONLY}>Gaps Only</option>
             </select>
           </AdminField>
         </div>
@@ -470,10 +581,13 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
           </div>
         </div>
         <AdminToolbar>
-          <AdminButton type="button" disabled={!ready} onClick={exportPackage}>Export AI Package</AdminButton>
+          <AdminButton type="button" disabled={!ready || exporting} onClick={() => exportPackage(chosen)}>
+            {exporting ? 'Preparing AI Package…' : 'Export AI Package'}
+          </AdminButton>
           <AdminButton type="button" variant="secondary" disabled={!ready} onClick={() => fileRef.current?.click()}>Import AI ZIP</AdminButton>
           <input ref={fileRef} hidden type="file" accept=".zip,.json,application/zip,application/x-zip-compressed,application/json" onChange={importAnalysis} />
         </AdminToolbar>
+        {exportError && <AdminNotice variant="danger">{exportError}</AdminNotice>}
       </AdminStack>
     </AdminPanel>
     {hasArticle(mode) && articleLoadError && <AdminNotice variant="danger">{articleLoadError}</AdminNotice>}
@@ -481,10 +595,10 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
     {error && <AdminNotice variant="danger">{error}</AdminNotice>}
     {notice && <AdminNotice>{notice}</AdminNotice>}
     {draft && <AdminPanel title="AI recommendations" meta={`${draft.assets.length} proposed assets — read-only review`}>
-      <AdminToolbar>
+      {!draft.gapsProposal && <AdminToolbar>
         <span>Double-click any row to edit the copy in the right-hand drawer.</span>
         <AdminButton type="button" variant="secondary" onClick={downloadCorrectedZip}>Download Corrected ZIP</AdminButton>
-      </AdminToolbar>
+      </AdminToolbar>}
       <div style={{ overflowX: 'auto' }}>
         <table className="admin-table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
           <thead><tr>
@@ -495,7 +609,10 @@ export default function MarkAnalysisPage({ active = true, draft, setDraft, saveA
             <th style={{ width: '11%', textAlign: 'left' }}>Channel</th>
             <th style={{ width: '9%', textAlign: 'left' }}>Audience</th>
           </tr></thead>
-          <tbody>{draft.assets.map((asset, index) => <tr key={index} onDoubleClick={() => setEditingIndex(index)} title="Double-click to edit" style={{ cursor: 'pointer' }}>
+          <tbody>{draft.assets.map((asset, index) => <tr key={index}
+            onDoubleClick={draft.gapsProposal ? undefined : () => setEditingIndex(index)}
+            title={draft.gapsProposal ? undefined : 'Double-click to edit'}
+            style={draft.gapsProposal ? undefined : { cursor: 'pointer' }}>
             <td style={{ verticalAlign: 'top', padding: 8, overflowWrap: 'anywhere' }}>{format(asset.copy?.title || asset.copy?.seo_title)}</td>
             <td style={{ verticalAlign: 'top', padding: 8, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{format(asset.copy?.description || asset.copy?.meta_description)}</td>
             <td style={{ verticalAlign: 'top', padding: 8 }}>{format(asset.dest_type)}</td>

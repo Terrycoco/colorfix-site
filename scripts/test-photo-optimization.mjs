@@ -84,8 +84,12 @@ createRoot(document.getElementById('root')).render(React.createElement(BrowserRo
     await page.locator('.player-image:not(.is-prev)').evaluate(img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Image decode timed out: '+img.src)),10000))]));
     await page.waitForTimeout(500);
     assert.deepEqual([...new Set(requests.map(u=>Number(u.searchParams.get('id'))))].sort((a,b)=>a-b),[1,2,3],'Only current and next two slides load');
-    assert(requests.every(u=>u.searchParams.get('crop_type')==='original'&&u.searchParams.get('fit')==='inside'));
+    assert(requests.every(u=>u.searchParams.get('crop_type')==='playlist'&&u.searchParams.get('fit')==='inside'));
+    const currentPhoto = page.locator('img.is-current');
+    assert.equal(await currentPhoto.evaluate(img => img.naturalWidth / img.naturalHeight), 1.25, 'Playback renders the chosen existing crop');
     await page.locator('.player-stage').click();await page.waitForTimeout(600);
+    await currentPhoto.evaluate(img => img.decode());
+    assert.equal(await currentPhoto.evaluate(img => img.naturalWidth / img.naturalHeight), 2 / 3, 'A portrait with no selection plays uncropped');
     assert(requests.some(u=>u.searchParams.get('id')==='4'),'Advancing warms next slide');
     requests.length=0;
     console.log('Checking picker'); await page.goto(`${origin}/fixture?mode=picker`);

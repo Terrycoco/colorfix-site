@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, mkdir, rename, access } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, rename, access, readFile, writeFile, utimes } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import { request as httpRequest } from 'node:http';
 
 const temp = await mkdtemp(path.join(tmpdir(), 'colorfix-system-test-'));
 const port = await new Promise(resolve => {
@@ -14,7 +15,8 @@ const port = await new Promise(resolve => {
 const origin = `http://127.0.0.1:${port}`;
 let output = '';
 const php = spawn('php', ['-S', `127.0.0.1:${port}`, 'api/tests/SystemAuthHttpFixture.php'], {
-  env: { ...process.env, SYSTEM_AUTH_TEST_DB: path.join(temp, 'auth.sqlite'), COLORFIX_ADMIN_SESSION_PATH: path.join(temp, 'sessions') },
+  env: { ...process.env, SYSTEM_AUTH_TEST_DB: path.join(temp, 'auth.sqlite'), COLORFIX_ADMIN_SESSION_PATH: path.join(temp, 'sessions'),
+    PINTEREST_APP_ID: 'fixture-app', PINTEREST_REDIRECT_URI: origin + '/pinterest-oauth-callback' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 php.stdout.on('data', value => { output += value; });
@@ -37,6 +39,16 @@ function client(cookie = '') {
   };
 }
 function status(result, expected) { assert.equal(result.status, expected); checks++; }
+function oauthRequest(route, cookie, headers = {}, method = 'GET') {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(origin + route, { method, headers: { Cookie: cookie, ...headers } }, res => {
+      res.resume();
+      resolve({ status: res.statusCode, location: res.headers.location });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
 const credentials = { email: 'admin@example.test', password: 'initial-test-password', remember: true };
 
 try {
@@ -70,6 +82,32 @@ try {
   assert(!first.cookie.includes('attackerfixedsession'));
   const resumed = await first.request('/session');
   status(resumed, 200);
+  const navigation = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' };
+  const oauthStart = await oauthRequest('/pinterest-oauth-start', first.cookie);
+  status(oauthStart, 302);
+  const oauthState = new URL(oauthStart.location).searchParams.get('state');
+  assert.match(oauthState, /^[a-f0-9]{64}$/);
+  const denial = '/pinterest-oauth-callback?error=access_denied&state=' + oauthState;
+  status(await oauthRequest(denial, '', navigation), 401);
+  status(await oauthRequest('/protected', first.cookie, navigation), 403);
+  status(await oauthRequest('/pinterest-oauth-start', first.cookie, navigation), 403);
+  status(await oauthRequest(denial, first.cookie, navigation, 'POST'), 403);
+  status(await oauthRequest(denial, first.cookie, { ...navigation, 'Sec-Fetch-Mode': 'cors' }), 403);
+  status(await oauthRequest(denial, first.cookie, { ...navigation, 'Sec-Fetch-Dest': 'iframe' }), 403);
+  status(await oauthRequest(denial, first.cookie, { ...navigation, Origin: 'https://evil.example' }), 403);
+  status(await oauthRequest('/pinterest-oauth-callback?error=access_denied&state=wrong', first.cookie, navigation), 400);
+  const validDenial = await oauthRequest(denial, first.cookie, navigation);
+  status(validDenial, 302);
+  assert.match(validDenial.location, /^\/admin\/pub\?stage=dispatch&pinterest_auth=denied&/);
+  status(await oauthRequest(denial, first.cookie, navigation), 400);
+  const secondStart = await oauthRequest('/pinterest-oauth-start', first.cookie);
+  const expiredState = new URL(secondStart.location).searchParams.get('state');
+  const oauthSession = path.join(temp, 'sessions', 'sess_' + first.cookie.split('=')[1]);
+  const sessionData = await readFile(oauthSession, 'utf8');
+  assert.match(sessionData, /pub_pinterest_oauth_state_created_at\|i:\d+;/);
+  await writeFile(oauthSession, sessionData.replace(/pub_pinterest_oauth_state_created_at\|i:\d+;/,
+    'pub_pinterest_oauth_state_created_at|i:' + (Math.floor(Date.now() / 1000) - 901) + ';'));
+  status(await oauthRequest('/pinterest-oauth-callback?error=access_denied&state=' + expiredState, first.cookie, navigation), 400);
   const originalExpiry = /expires=([^;]+)/i.exec(cookie)[1];
   assert(Date.parse(originalExpiry) > Date.now() + 29 * 86400000, 'Cookie persists for 30 days');
   assert(resumed.headers.getSetCookie().some(value => value.includes(`expires=${originalExpiry}`)), 'Restoration preserves the original expiry');
@@ -96,11 +134,18 @@ try {
   const { chromium } = await import('playwright');
   let browser = await chromium.launch({ headless: true });
   let context = await browser.newContext();
-  const browserLogin = await context.request.post(origin + '/login', { data: credentials, headers: { Origin: origin } });
+  const deviceCredentials = { email: credentials.email, password: credentials.password, session_mode: 'device' };
+  const browserLogin = await context.request.post(origin + '/login', { data: deviceCredentials, headers: { Origin: origin } });
   assert.equal(browserLogin.status(), 200);
   const storage = await context.storageState();
   const remembered = storage.cookies.find(value => value.name === 'cf_admin_session');
-  assert(remembered?.httpOnly && remembered.expires > Date.now() / 1000 + 29 * 86400);
+  assert(remembered?.httpOnly && remembered.expires > Date.now() / 1000 + 390 * 86400);
+  const deviceFile = path.join(temp, 'sessions', 'sess_' + remembered.value);
+  const deviceIdentity = await readFile(deviceFile, 'utf8');
+  assert.match(deviceIdentity, /expires_at\|N;/);
+  assert.match(deviceIdentity, /persistent_device\|b:1;/);
+  const old = new Date(Date.now() - 90 * 86400000);
+  await utimes(deviceFile, old, old);
   await browser.close();
   browser = await chromium.launch({ headless: true });
   try {
@@ -108,11 +153,11 @@ try {
     const restored = await context.request.get(origin + '/protected');
     assert.equal(restored.status(), 200);
   } finally { await browser.close(); }
-  console.log('PASS 30-day cookies, anonymous-cookie isolation, legacy migration, and authentication after browser restart');
+  console.log('PASS legacy 30-day cookies, migration, anonymous-cookie isolation, and persistent admin login after browser restart');
   status(await first.request('/protected'), 200);
   status(await first.request('/logout', {}, { Origin: 'https://evil.example' }), 403);
   const second = client();
-  status(await second.request('/login', credentials), 200);
+  status(await second.request('/login', deviceCredentials), 200);
   status(await first.request('/change-password', { current_password: 'wrong', new_password: 'changed-test-password' }), 403);
   status(await first.request('/change-password', { current_password: credentials.password, new_password: 'short' }), 400);
   status(await first.request('/change-password', { current_password: credentials.password, new_password: 'changed-test-password' }), 200);
@@ -120,7 +165,10 @@ try {
   status(await second.request('/protected'), 401);
   status(await client().request('/login', credentials), 401);
   const third = client();
-  status(await third.request('/login', { ...credentials, password: 'changed-test-password', remember: false }), 200);
+  const browserOnlyLogin = await third.request('/login', { ...deviceCredentials, password: 'changed-test-password', session_mode: 'browser' });
+  status(browserOnlyLogin, 200);
+  const browserOnlyCookie = browserOnlyLogin.headers.getSetCookie().find(value => value.startsWith('cf_admin_session='));
+  assert.doesNotMatch(browserOnlyCookie, /expires=/i);
   const replay = client(third.cookie);
   status(await third.request('/logout', {}), 200);
   status(await replay.request('/session'), 401);

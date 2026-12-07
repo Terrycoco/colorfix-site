@@ -9,6 +9,18 @@ use App\ANA\Repos\PdoANAEventRepository;
 use App\ANA\Repos\PdoANAReportRepository;
 use App\ANA\Repos\PdoANASourceRepository;
 use App\ANA\Services\ANAService;
+use App\ANA\Services\ANASourceUrl;
+
+test('ANA tags shared and redirected URLs and local links in published descriptions', function () {
+    assert_equals('/articles/example?view=full&src=pin#painting',
+        ANASourceUrl::forward('/articles/example?view=full#painting', ['src' => 'pin']));
+    assert_equals('/p/example?start=2&src=sas', ANASourceUrl::forward('/p/example?src=site&start=2', ['src' => 'sas'], 'bc'));
+    assert_equals('/?src=bc', ANASourceUrl::forward('/', [], 'bc'));
+    assert_equals('/card?src=yt', ANASourceUrl::forward('/card', ['utm_source' => 'YouTube'], 'bc'));
+    assert_equals('https://elsewhere.test/card', ANASourceUrl::forward('https://elsewhere.test/card', ['src' => 'pin']));
+    assert_equals('See (https://colorfix.terrymarr.com/t/token?start=4&src=yt#room). https://example.test/',
+        ANASourceUrl::youtubeDescription('See (https://colorfix.terrymarr.com/t/token?start=4&src=pin#room). https://example.test/'));
+});
 
 test('ANA src_params preserves sources and reports, with immediate database updates', function () {
     $pdo = new ANAFixturePDO();

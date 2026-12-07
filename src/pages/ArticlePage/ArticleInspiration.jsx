@@ -1,3 +1,4 @@
+import headingTag from "./headingTag";
 import { buildImageUrl } from "@helpers/assetImage";
 import ArticleIntroduction from "./ArticleIntroduction";
 import "./ArticleInspiration.css";
@@ -16,6 +17,7 @@ export default function ArticleInspiration({ introduction, section, publishedAt 
   const body = paragraphs(section?.body);
   if (!introduction && !section) return null;
 
+  const Heading = headingTag(section);
   return (
     <section className="cf-article-inspiration" aria-label="Introduction and inspiration">
       <div className="cf-article-inspiration__grid">
@@ -23,13 +25,13 @@ export default function ArticleInspiration({ introduction, section, publishedAt 
           {introduction ? <ArticleIntroduction body={introduction} publishedAt={publishedAt} /> : null}
           {section ? (
             <div className="cf-article-inspiration__story">
-              <h2 className="cf-article-inspiration__heading">{section.heading || "The Inspiration"}</h2>
+              <Heading className="cf-article-inspiration__heading">{section.heading || "The Inspiration"}</Heading>
               {body.map((text, index) => <p key={index}>{text}</p>)}
             </div>
           ) : null}
         </div>
         {src ? (
-          <figure className="cf-article-inspiration__figure">
+          <figure className="cf-article-photo cf-article-inspiration__figure">
             <img src={src} alt={image?.alt_text || image?.title || section?.heading || "Inspiration artwork"} loading="eager" decoding="async" />
             {section?.caption ? <figcaption>{section.caption}</figcaption> : null}
           </figure>

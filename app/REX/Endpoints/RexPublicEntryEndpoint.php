@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\REX\Endpoints;
 
 use App\REX\DTO\RexResolutionBehavior;
+use App\ANA\Services\ANASourceUrl;
 use App\REX\DTO\RexResolutionResult;
 use App\REX\DTO\RexShareMetadata;
 use App\REX\Repos\PdoRexReservationRepository;
@@ -84,7 +85,7 @@ final class RexPublicEntryEndpoint
                 self::notFound();
             }
 
-            header('Location: ' . $target, true, 302);
+            header('Location: ' . ANASourceUrl::forward($target, $_GET), true, 302);
             exit;
         }
 

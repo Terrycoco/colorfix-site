@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./PhotoCropDialog.css";
 
@@ -74,6 +74,7 @@ export default function PhotoCropDialog({
   const [crop, setCrop] = useState(null);
   const [originalCrop, setOriginalCrop] = useState(null);
   const [isCustom, setIsCustom] = useState(false);
+  const [useForPlaylist, setUseForPlaylist] = useState(false);
   const [dimensions, setDimensions] = useState(null);
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState(false);
@@ -82,6 +83,7 @@ export default function PhotoCropDialog({
   const [imageError, setImageError] = useState(false);
   const cancelRef = useRef(null);
 
+  const showOriginal = type === "original";
   const preset = presets?.[type];
   const ratio = preset ? Number(preset.width) / Number(preset.height) : null;
   const ready = !!(crop && preset && dimensions && imageLoaded && !imageError);
@@ -89,11 +91,12 @@ export default function PhotoCropDialog({
   cropDraftRef.current = crop;
 
   // Initial preset comes from the caller; the available ratios come from PHOTOS.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setType(cropType);
     setCrop(null);
     setOriginalCrop(null);
+    setUseForPlaylist(false);
     setDimensions(null);
     setImageLoaded(false);
     setImageError(false);
@@ -110,23 +113,27 @@ export default function PhotoCropDialog({
     setOriginalCrop(null);
     Promise.all([
       request(`${ENDPOINT}?action=presets`, { signal: controller.signal }),
-      request(`${ENDPOINT}?action=get&photo_library_id=${encodeURIComponent(photoLibraryId)}&crop_type=${encodeURIComponent(type)}`,
-        { signal: controller.signal }),
+      showOriginal ? null : request(
+        `${ENDPOINT}?action=get&photo_library_id=${encodeURIComponent(photoLibraryId)}&crop_type=${encodeURIComponent(type)}`,
+        { signal: controller.signal }
+      ),
     ]).then(([presetResponse, data]) => {
       if (controller.signal.aborted) return;
       setPresets(presetResponse.presets);
+      if (!data) return;
       setDimensions({ width: Number(data.image_width), height: Number(data.image_height) });
       const normalized = normalizeCrop(data.crop);
       setCrop(normalized);
       setOriginalCrop(normalized);
       setIsCustom(Boolean(data.crop.is_custom));
+      setUseForPlaylist(Boolean(data.crop.use_for_playlist));
     }).catch((err) => {
       if (err.name !== "AbortError") setError(err.message);
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [open, photoLibraryId, type]);
+  }, [open, photoLibraryId, type, showOriginal]);
 
   useEffect(() => {
     if (!open) return;
@@ -228,15 +235,23 @@ export default function PhotoCropDialog({
     }
   };
 
+  const canSave = !loading && !working && (showOriginal
+    ? Boolean(photoLibraryId && useForPlaylist)
+    : ready && !error);
   const save = async () => {
-    if (!ready || working || error) return;
+    if (!canSave) return;
     setWorking(true);
     setError("");
     try {
-      const payload = {
+      const payload = showOriginal ? {
+        action: "use_original",
+        photo_library_id: Number(photoLibraryId),
+        use_for_playlist: useForPlaylist,
+      } : {
         action: "save",
         photo_library_id: Number(photoLibraryId),
         crop_type: type,
+        use_for_playlist: useForPlaylist,
         ...crop,
       };
       const data = await request(ENDPOINT, {
@@ -244,11 +259,16 @@ export default function PhotoCropDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const next = normalizeCrop(data.crop);
-      setCrop(next);
-      setOriginalCrop(next);
-      setIsCustom(true);
-      onSaved?.({ ...data.crop, photo_library_id: Number(photoLibraryId), crop_type: type });
+      if (showOriginal) {
+        onSaved?.({ photo_library_id: Number(photoLibraryId), crop_type: "original",
+          use_for_playlist: true, is_custom: false });
+      } else {
+        const next = normalizeCrop(data.crop);
+        setCrop(next);
+        setOriginalCrop(next);
+        setIsCustom(true);
+        onSaved?.({ ...data.crop, photo_library_id: Number(photoLibraryId), crop_type: type });
+      }
       onClose?.();
     } catch (err) {
       setError(err.message);
@@ -271,6 +291,7 @@ export default function PhotoCropDialog({
       setCrop(next);
       setOriginalCrop(next);
       setIsCustom(false);
+      setUseForPlaylist(false);
       onReset?.({ photo_library_id: Number(photoLibraryId), crop_type: type });
       onSaved?.({ ...next, is_custom: false, photo_library_id: Number(photoLibraryId), crop_type: type });
     } catch (err) {
@@ -306,20 +327,37 @@ export default function PhotoCropDialog({
             <select
               id={`${titleId}-preset`}
               value={type}
-              disabled={loading || working || types.length <= 1}
-              onChange={(event) => setType(event.target.value)}
+              disabled={loading || working || !presets}
+              onChange={(event) => {
+                setUseForPlaylist(false);
+                setCrop(null);
+                setError("");
+                setType(event.target.value);
+              }}
             >
-              {types.length
-                ? types.map((key) => (
-                  <option key={key} value={key}>{presets[key].label} ({presets[key].width}:{presets[key].height})</option>
-                ))
-                : <option value={type}>Loading crop format…</option>}
+              {presets ? (
+                <>
+                  {types.map((key) => (
+                    <option key={key} value={key}>{presets[key].label} ({presets[key].width}:{presets[key].height})</option>
+                  ))}
+                  <option value="original">Original (full photo)</option>
+                </>
+              ) : <option value={type}>Loading crop format…</option>}
             </select>
           </div>
 
-          <p className="photo-crop-hint">
-            Drag the frame to reposition it. Drag a corner to resize it; proportions stay fixed.
-          </p>
+          {!showOriginal && (
+            <p className="photo-crop-hint">Drag the frame to reposition it. Drag a corner to resize it; proportions stay fixed.</p>
+          )}
+          <label className="photo-crop-playlist">
+            <input
+              type="checkbox"
+              checked={useForPlaylist}
+              onChange={(event) => setUseForPlaylist(event.target.checked)}
+              disabled={loading || working || (showOriginal ? !photoLibraryId : !ready)}
+            />
+            Use For Playlist
+          </label>
 
           {loading && <p role="status">Loading crop…</p>}
           {error && <p className="photo-crop-error" role="alert">{error}</p>}
@@ -402,8 +440,8 @@ export default function PhotoCropDialog({
           </button>
           <div className="photo-crop-footer-right">
             <button type="button" ref={cancelRef} onClick={() => onClose?.()} disabled={working}>Cancel</button>
-            <button className="photo-crop-save" type="button" onClick={save} disabled={!ready || working || !!error}>
-              {working ? "Saving…" : "Save Crop"}
+            <button className="photo-crop-save" type="button" onClick={save} disabled={!canSave}>
+              {working ? "Saving…" : showOriginal ? "Save Playlist Framing" : "Save Crop"}
             </button>
           </div>
         </footer>

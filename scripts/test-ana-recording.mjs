@@ -58,6 +58,11 @@ try{
  assert.equal((await rows()).length,beforeInitial);checks++;
  const cookieOnly=await fetch(phpOrigin+paths[1],{method:'POST',headers:{'Content-Type':'application/json',Cookie:'cf_internal_viewer=1','User-Agent':'Human browser'},body:JSON.stringify(event)});
  assert.deepEqual(await cookieOnly.json(),{ok:true,event_id:0});checks++;
+ for(const endpoint of paths){
+  const ownTest=await fetch(phpOrigin+endpoint,{method:'POST',headers:{'Content-Type':'application/json',Cookie:'cf_internal_viewer=1','User-Agent':'Human browser'},body:JSON.stringify({...event,is_test:1})});
+  assert.deepEqual(await ownTest.json(),{ok:true,event_id:0});checks++;
+ }
+
  assert.equal((await fetch(phpOrigin+configPath,{headers:{Cookie:'cf_internal_viewer=1'}})).status,401,'Analytics preference cannot authorize admin');checks++;
 
  server=await createServer({server:{host:'127.0.0.1',port:0,strictPort:false,proxy:{'/api':{target:phpOrigin,changeOrigin:false,secure:false}}},plugins:[{
@@ -96,10 +101,12 @@ try{
  await page.getByRole('button',{name:'Record ANA',exact:true}).click();
  await page.waitForTimeout(150);assert.equal(browserEvents,0);checks++;
  await page.getByRole('button',{name:'Own device test',exact:true}).click();
- const recorded=page.waitForResponse(r=>r.url().includes('/ana/record-event.php'));
- await page.getByRole('button',{name:'Record ANA',exact:true}).click();const testResponse=await recorded;assert.equal(testResponse.status(),200);
- const testData=await testResponse.json();const browserRow=(await rows()).find(row=>Number(row.id)===testData.event_id);
- assert.equal(browserRow.is_test,1);assert.equal(browserRow.user_agent,'Human browser fixture');checks++;
+ const beforeOwnTest=browserEvents;
+ await page.getByRole('button',{name:'Record ANA',exact:true}).click();
+ await page.getByRole('button',{name:'Direct ANA',exact:true}).click();
+ await page.getByRole('button',{name:'Legacy ANA',exact:true}).click();
+ await page.waitForTimeout(150);
+ assert.equal(browserEvents,beforeOwnTest,'Stored test mode cannot override own-device exclusion');checks++;
  await context.clearCookies();
  await page.getByRole('button',{name:'Human mode',exact:true}).click();
  const humanRecorded=page.waitForResponse(r=>r.url().includes('/ana/record-event.php'));
@@ -120,6 +127,23 @@ try{
  await context.clearCookies();
  await page.getByRole('button',{name:'Legacy ANA',exact:true}).click();
  await page.waitForTimeout(100);assert.equal(browserEvents,beforePersistent);checks++;
+ // Phone-style fresh browser: mark once, then a clean QR/source URL stays
+ // excluded after a new navigation, even with stale test-mode storage.
+ const phone=await browser.newContext({viewport:{width:390,height:844},isMobile:true,
+  userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'});
+ await phone.route(/\/__ana(?:\?.*)?$/,async route=>route.fulfill({contentType:'text/html',body:await server.transformIndexHtml('/__ana','<!doctype html><div id="root"></div><script type="module" src="/__ana.js"></script>')}));
+ const phonePage=await phone.newPage();let phoneEvents=0;
+ phonePage.on('request',r=>{if(r.url().includes('/record-event.php'))phoneEvents++;});
+ await phonePage.goto(origin+'/__ana?cf_internal=1');
+ await phonePage.getByRole('button',{name:'Direct ANA',exact:true}).click();
+ assert.equal(await phonePage.evaluate(()=>localStorage.getItem('cf_internal_viewer')),'1');
+ await phonePage.evaluate(()=>localStorage.setItem('analyticsTestMode','1'));
+ await phonePage.goto(origin+'/__ana?src=business-card');
+ await phonePage.getByRole('button',{name:'Direct ANA',exact:true}).click();
+ await phonePage.getByRole('button',{name:'Legacy ANA',exact:true}).click();
+ await phonePage.getByRole('button',{name:'Record ANA',exact:true}).click();
+ await phonePage.waitForTimeout(150);assert.equal(phoneEvents,0);checks++;
+ await phone.close();
  // Render the actual existing event-detail grid with an untrusted header.
  const unsafeUA='Browser <img src=x onerror="window.__uaExecuted=true">';
  await context.route('**/api/v2/admin/analytics/counts.php?**',route=>route.fulfill({json:{ok:true,resource_types:['playlist'],items:[{resource_id:3,title:'Fixture playlist',source_label:null,event_count:1,last_visit:'2026-10-29 12:00:00',visit_path:'/t/fixture'}]}}));

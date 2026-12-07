@@ -1,0 +1,40 @@
+.home-masonry {
+  --home-columns: 4;
+  --home-gutter: 8px;
+  --home-column-width: calc((100% - var(--home-gutter) * (var(--home-columns) - 1)) / var(--home-columns));
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1320px;
+  margin-inline: auto;
+  padding-inline: 0.75rem;
+}
+
+.home-masonry--mobile {
+  --home-columns: 2;
+  --home-gutter: 5px;
+  padding-inline: 0.3rem;
+}
+
+.home-masonry__grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--home-columns), minmax(0, 1fr));
+  align-items: start;
+  gap: var(--home-gutter);
+}
+
+.home-masonry__grid--positioned {
+  display: block;
+}
+
+.home-masonry__grid--positioned > .home-masonry__tile {
+  position: absolute;
+  width: var(--home-column-width);
+  inset-inline-start: calc(var(--home-column) * (var(--home-column-width) + var(--home-gutter)));
+}
+
+.home-masonry__tile > .gallery-item,
+.home-masonry__tile > [inert] > .gallery-item {
+  margin-bottom: 0;
+}

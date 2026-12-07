@@ -116,6 +116,19 @@ try {
   }
   console.log('PASS Bing/Pinterest recognition and lookalike-domain rejection'); passed++;
 
+  await entrance('/card'); await check('bc');
+  await page.click('#home'); await check('bc');
+  await entrance('/card?src=sas'); await check('sas');
+  await page.click('#home'); await check('sas');
+  await entrance('/?utm_source=Pinterest'); await check('pin');
+  await page.click('#playlist'); await check('pin');
+  await entrance('/?src=YouTube&foo=1'); await check('yt');
+  assert.equal(await page.evaluate(() => window.source.sharePageUrl('/articles/example?src=yt#palette')), '/articles/example?src=share#palette');
+  await entrance('/', 'https://help.pinterest.com/'); await check('pin');
+  await entrance('/', 'https://pinterest.com.evil.test/'); await check('');
+  assert.equal(await page.evaluate(() => window.source.sourceFromReferrer('android-app://com.pinterest/', location.origin)), 'pin');
+  console.log('PASS card, forwarded UTM, native-app attribution and new share tags'); passed++;
+
   await context.close();
 
   // Exercise the actual Router synchronization and ANA hook, not only DOM links.
@@ -175,6 +188,17 @@ try {
   await spaPage.waitForTimeout(100);
   assert.equal(events.length, 2, 'one ANA event per fixture page, without a duplicate from source synchronization');
   assert.ok(events.every((event) => event.src === 'sas'));
+  assert.ok(events[0].session_id);
+  assert.equal(events[1].session_id, events[0].session_id);
+  await spaPage.goto(`${localOrigin}/__source-test?src=pin`, { referer: 'https://www.pinterest.com/' });
+  await spaPage.waitForSelector('#next');
+  await spaPage.click('#next');
+  await spaPage.waitForFunction(() => document.querySelector('#next').textContent.includes('src=pin'));
+  await spaPage.waitForTimeout(100);
+  assert.equal(events.length, 4);
+  assert.ok(events.slice(2).every(event => event.src === 'pin' && event.referrer === 'https://www.pinterest.com/'));
+  assert.notEqual(events[2].session_id, events[0].session_id);
+  assert.equal(events[3].session_id, events[2].session_id);
   console.log('PASS actual React Router navigation, URL/state synchronization, and ANA payload source'); passed++;
   await spaContext.close();
   console.log(`${passed} source propagation checks passed.`);

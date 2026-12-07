@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\MARK\Services;
 
 use App\REX\Services\RexPublicUrlService;
-use RuntimeException;
 
 /** MARK only consumes public URLs provided by REX; it never resolves aliases or tokens. */
 final class MarkPublicLinkService
@@ -26,7 +25,7 @@ final class MarkPublicLinkService
         if ($articleId > 0) {
             $links['article_url'] = $this->rex->getPublicUrl('article', $articleId);
             if (!$links['article_url']) {
-                throw new RuntimeException("REX has no permanent public URL for article {$articleId}.");
+                throw new MarkExportException("Article #{$articleId} has no permanent URL yet. Open it in ARTICLES and click Save, then retry the MARK export.");
             }
         }
 

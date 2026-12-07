@@ -147,10 +147,11 @@
 }
 
 @media (max-width: 639px) {
-  .cf-article-hero { height: clamp(430px, 115vw, 550px); }
+  .cf-article-hero { height: auto; min-height: clamp(430px, 115vw, 550px); }
+  .cf-article-hero__visual { position: absolute; inset: 0; }
   .cf-article-hero__room { object-position: 50% center; }
   .cf-article-hero__visual::after {
-    background: linear-gradient(180deg,
+    background: linear-gradient(0deg,
       rgb(9 15 20 / 83%) 0%,
       rgb(9 15 20 / 63%) 39%,
       rgb(9 15 20 / 12%) 78%,
@@ -158,8 +159,7 @@
   }
   .cf-article-hero__copy {
     width: 100%;
-    align-self: start;
-    padding: 24px 22px 0;
+    padding: 24px 22px;
   }
   .cf-article-hero__eyebrow { font-size: .55rem; letter-spacing: .1em; line-height: 1.5; margin-bottom: 11px; }
   .cf-article-hero__title { max-width: 290px; font-size: clamp(2.25rem, 9vw, 3rem); line-height: 1.03; }

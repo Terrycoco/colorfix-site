@@ -23,6 +23,18 @@ final class RexArticleAliases
         return 'articles/' . $slug;
     }
 
+    /** Choose the original article alias even after a later slug change. */
+    public static function permanentAlias(array $aliases): ?string
+    {
+        usort($aliases, static fn($a, $b): int => $a->id <=> $b->id);
+        foreach ($aliases as $alias) {
+            if (preg_match('~^articles/[a-z0-9]+(?:-[a-z0-9]+)*$~D', $alias->alias)) {
+                return $alias->alias;
+            }
+        }
+        return null;
+    }
+
     public function ensure(int $articleId, string $slug, string $title): string
     {
         if ($articleId <= 0) throw new DomainException('Article ID required.');
@@ -30,8 +42,7 @@ final class RexArticleAliases
         $owns = !$this->pdo->inTransaction();
         if ($owns) $this->pdo->beginTransaction();
         try {
-            // ARTICLES locks its article row before calling this method during publication.
-            // A published article save uses the same row lock to serialize edits.
+            // ARTICLES holds the article row lock on save and publication.
             $repo = new PdoRexReservationRepository($this->pdo);
             $matches = $repo->findByResource('article', $articleId, 500, true);
             $active = array_values(array_filter($matches, static fn($r) => $r->status === 'active' && $r->revokedAt === null));
@@ -40,7 +51,10 @@ final class RexArticleAliases
             if ($reservation && ($reservation->resolverKey !== 'article' || $reservation->resourceType !== 'article')) {
                 throw new RuntimeException('Incompatible article REX reservation.');
             }
-            $existing = $repo->findByAlias($alias);
+            if (!$reservation && $matches !== []) {
+                throw new RuntimeException('Existing article REX identity is inactive.');
+            }
+            $existing = $repo->findByAlias($alias, true);
             if ($existing && (!$reservation || $existing->id !== $reservation->id)) {
                 // Detect collision even if an older reservation is revoked.
                 if ($existing->resourceType !== 'article' || $existing->resourceId !== $articleId || $existing->resolverKey !== 'article') {
@@ -53,8 +67,9 @@ final class RexArticleAliases
                 $reservation = (new RexReserver($repo, new RexTokenGenerator()))->reserve($request);
             }
             if (!$existing) $repo->addAlias($reservation->id, $alias);
+            $permanentAlias = self::permanentAlias($repo->listAliases($reservation->id, true)) ?? $alias;
             if ($owns) $this->pdo->commit();
-            return '/' . $alias;
+            return '/' . $permanentAlias;
         } catch (\Throwable $e) {
             if ($owns && $this->pdo->inTransaction()) $this->pdo->rollBack();
             throw $e;

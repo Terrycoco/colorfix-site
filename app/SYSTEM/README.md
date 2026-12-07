@@ -19,7 +19,7 @@ sessions while renewing the current one; logout-all revokes the current one too.
 
 ## Routes
 
-- POST `/api/login.php`: email, password, optional remember (default false).
+- POST `/api/login.php`: email, password, optional session_mode and legacy remember.
 - GET `/api/session.php`: verified user or 401.
 - POST `/api/logout.php`: invalidate this session.
 - POST `/api/admin-logout-all.php`: invalidate all sessions.
@@ -27,8 +27,13 @@ sessions while renewing the current one; logout-all revokes the current one too.
 - The old device-auth/register routes validate the current session only. A
   supplied legacy token cannot restore or register access.
 
-Without remember, the cookie lasts for the browser session and server access has
-an eight-hour absolute expiry. Remember lasts at most 30 days. Sessions live in
+The login page defaults to `session_mode=device`, which uses the same remembered
+session as SAS. Remembered devices have no server-side time limit. The server
+renews the persistent HttpOnly cookie for up to 400 days on authenticated use.
+Each browser has its own cookie, and login is required again if the browser
+clears or expires it or the session is revoked. Unchecking the option requests
+a browser session with an eight-hour absolute expiry. The legacy
+`remember=true` request still lasts at most 30 days. Sessions live in
 the hosting account's private `.colorfix/admin-sessions-*` directory outside the
 web/deployment trees and `/tmp` cleanup. `COLORFIX_ADMIN_SESSION_PATH` can override
 that location (tests use a temporary directory). Existing sessions are moved from

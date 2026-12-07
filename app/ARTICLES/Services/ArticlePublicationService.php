@@ -26,14 +26,17 @@ final class ArticlePublicationService
             if ($published && (trim($article['title'] ?? '') === '' || trim($article['slug'] ?? '') === '')) {
                 throw new InvalidArgumentException('Save a title and slug before publishing.');
             }
-            if ($published) (new RexArticleAliases($this->pdo))->ensure($id, (string)$article['slug'], (string)$article['title']);
+            $url = '/articles/' . $id;
+            if ($published) {
+                $url = (new RexArticleAliases($this->pdo))->ensure($id, (string)$article['slug'], (string)$article['title']);
+            }
             if (($article['status'] === 'published') !== $published || ($published && !$article['published_at'])) {
                 $repo->setPublication($id, $published);
             }
             $article = $repo->getArticleById($id);
             if ($owns) $this->pdo->commit();
             return ['article_id' => $id, 'status' => $article['status'],
-                'published_at' => $article['published_at'], 'url' => $published ? '/articles/' . $article['slug'] : '/articles/' . $id];
+                'published_at' => $article['published_at'], 'url' => $url];
         } catch (Throwable $e) {
             if ($owns && $this->pdo->inTransaction()) $this->pdo->rollBack();
             throw $e;

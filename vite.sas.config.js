@@ -6,6 +6,9 @@ import { sasSpaFallback } from './sas/vite-fallback.js';
 export default defineConfig({
   base: '/',
   plugins: [sasSpaFallback(), react()],
+  resolve: {
+    alias: { '@helpers': fileURLToPath(new URL('./src/helpers', import.meta.url)) },
+  },
   build: {
     // A SAS-only build must leave the public, admin, and player outputs intact.
     emptyOutDir: false,

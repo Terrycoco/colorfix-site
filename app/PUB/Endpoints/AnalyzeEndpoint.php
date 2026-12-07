@@ -92,20 +92,13 @@ final class AnalyzeEndpoint
                 throw new RuntimeException('Unsupported Analyze action.');
             }
 
-            /* Fail closed: MARK requests cannot accidentally run legacy analysis. */
             $mode = strtolower(trim((string)($data['analysis_mode'] ?? 'regular')));
-            if ($mode !== 'regular') {
-                throw new RuntimeException(
-                    $mode === 'mark'
-                        ? 'MARK-directed Sous Chef analysis is not yet registered. No regular analysis was run.'
-                        : 'Unsupported analysis_mode.'
-                );
-            }
-
-            $result = $manager->analyze(
-                $sourceType,
-                $sourceId
-            );
+            $result = match ($mode) {
+                'regular' => $manager->analyze($sourceType, $sourceId),
+                'mark' => $manager->analyzeMark($sourceType, $sourceId,
+                    is_array($data['mark_identity'] ?? null) ? $data['mark_identity'] : []),
+                default => throw new RuntimeException('Unsupported analysis_mode.'),
+            };
 
             $pubRunId = (int)($result['pub_run_id'] ?? 0);
 
@@ -137,6 +130,10 @@ final class AnalyzeEndpoint
 
             self::sendJson(200, [
                 'ok' => true,
+                'analysis_mode' => $mode,
+                'mark_identity' => $result['mark_identity'] ?? null,
+                'mark_results' => $result['mark_results'] ?? [],
+                'article_seo' => $result['article_seo'] ?? null,
                 'pub_run_id' => $pubRunId,
                 'source_type' =>
                     (string)($result['source_type'] ?? $sourceType),

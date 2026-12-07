@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\MARK\Endpoints;
 
 use App\MARK\Services\MarkExportService;
+use App\MARK\Services\MarkExportException;
 use App\SYSTEM\Services\AdminAuthService;
 use InvalidArgumentException;
 use PDO;
@@ -63,6 +64,8 @@ final class MarkExportEndpoint
 
             $articleId = self::positiveId($_GET['article_id'] ?? null);
             $playlistId = self::positiveId($_GET['playlist_id'] ?? null);
+            $exportMode = $_GET['export_mode'] ?? 'full';
+            if (!is_string($exportMode)) throw new InvalidArgumentException('Invalid MARK export mode.');
             if ($mode !== 'playlist_only' && $articleId === null) {
                 throw new InvalidArgumentException('A valid article_id is required.');
             }
@@ -75,7 +78,8 @@ final class MarkExportEndpoint
                 $mode,
                 $mode === 'playlist_only' ? null : $articleId,
                 $mode === 'article_only' ? null : $playlistId,
-                $channels
+                $channels,
+                $exportMode
             );
             $size = filesize($zipPath);
             if ($size === false || $size <= 0) {
@@ -84,6 +88,7 @@ final class MarkExportEndpoint
             $name = sprintf('mark-%s-%s-%s.zip', $type, $mode,
                 $mode === 'article_only' ? 'article-' . $articleId :
                 ($mode === 'playlist_only' ? 'playlist-' . $playlistId : 'article-' . $articleId . '-playlist-' . $playlistId));
+            if ($exportMode === 'gaps_only') $name = substr($name, 0, -4) . '-gaps-only.zip';
 
             header('Content-Type: application/zip');
             header('Content-Disposition: attachment; filename="' . $name . '"');
@@ -91,9 +96,12 @@ final class MarkExportEndpoint
             readfile($zipPath);
         } catch (InvalidArgumentException $error) {
             self::error(400, $error->getMessage());
+        } catch (MarkExportException $error) {
+            self::error(422, $error->getMessage());
         } catch (Throwable $error) {
-            error_log('[MARK Export] ' . $error);
-            self::error(500, 'MARK export failed. Check the PHP error log for details.');
+            $reference = uniqid('mark-');
+            error_log("[MARK Export] {$reference} " . $error);
+            self::error(500, "MARK could not build the AI package. Retry, or share error reference {$reference} if it persists.");
         } finally {
             if ($zipPath !== null && is_file($zipPath)) {
                 @unlink($zipPath);
@@ -112,7 +120,7 @@ final class MarkExportEndpoint
     {
         if (headers_sent()) return;
         http_response_code($status);
-        header('Content-Type: text/plain; charset=utf-8');
-        echo $message;
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => $message], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     }
 }

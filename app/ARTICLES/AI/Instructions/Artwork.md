@@ -20,7 +20,7 @@ Use this stable paragraph once, near the top, before the artwork section:
 
 > In this series, I look to the great painters for inspiration, studying their use of color and developing palettes based on their work. Then I take those same colors into a variety of rooms to explore how changing their proportions, placement, and emphasis can produce very different results.
 
-Do not add a second explanation of why anyone studies the masters. The Art Gallery handles that larger premise. A Watch the Playlist action belongs just below this introduction **when ARTICLES supplies a verified playlist URL**; do not fabricate a link.
+Do not add a second explanation of why anyone studies the masters. The Art Gallery handles that larger premise. Suggest placement for the existing Watch the Playlist action in a separate review note if helpful.
 
 ### 3. The Inspiration — examine the original painting first
 
@@ -32,13 +32,13 @@ Distinguish the original painting from the **reproduction used to select paint c
 
 ### 4. The Palette — examine the painting and the complete palette together
 
-The section must retain its `palette_link` reference and should render all the original saved swatches in their established order. Review `palette.json` and the original painting together. Discuss the palette's dominant hues, supporting neutrals, contrasts and any especially versatile or difficult member, only as supported by the materials. Avoid pretending hexadecimal colors or printed reproductions are accurate pigment measurements. Don't describe a selected paint as identical to a portion of the painting.
+Use the existing `palette_link` section for the heading and all palette commentary. Keep its section ID and `palette_id`. Put “The Palette” in its `heading` and the complete commentary in its `body`. Do not create a separate text section for the palette commentary. ARTICLES renders the saved swatches beside this copy in their established order.
 
-Include the standard caveat once, immediately beneath the palette display, adapting the provenance sentence to the **documented** source: these are the designer's approximate paint interpretations; original pigments, printed reproduction, real paint chips, lighting and screens may look different. If source provenance is absent, describe the palette as an interpretation without claiming a specific book, website, or museum visit.
+Keep the supplied standard disclaimer verbatim as the first paragraph of the palette body. Review `palette.json` and the original painting together before writing the commentary that follows. Discuss the palette's dominant hues, supporting neutrals, contrasts and any especially versatile or difficult member, only as supported by the materials. Avoid pretending hexadecimal colors or printed reproductions are accurate pigment measurements. Don't describe a selected paint as identical to a portion of the painting.
 
 ### 5. Room studies — actually view each corresponding photograph
 
-Create a room section for **every** provided study in the source playlist's order. Keep each image attached to its room section with the unchanged `asset_id`. Default to the authored slide title for the heading; improve the heading only when a specific editorial reason makes it clearer.
+Keep the room section for **every** provided study, with its unchanged section ID and `asset_id`. Use the playlist order as a starting point. You may reorder the room sections when it makes the article clearer. Default to the authored slide title for the heading; improve the heading when it helps the reader.
 
 For **each** room, first inspect that photograph, then read its slide text and Photo Editorial fields. Ask privately: Which members of the palette carry the visual weight here? Which provide relief? What is the focal point? How does contrast direct attention? How does this particular arrangement differ from the painting or preceding rooms? What did the designer deliberately attempt, and did the photo support that effect? Write only observations pertinent to this room. Do not force every answer into the published paragraph.
 
@@ -52,18 +52,18 @@ Review the room images as a set. Write a **brief** conclusion about the actual d
 
 ### 7. Readers' next steps
 
-When ARTICLES provides verified URLs, show actions for (a) the complete playlist, (b) this artwork's Art Gallery page, and (c) the Art Gallery index. A Watch the Playlist action may also appear near the top. Do not invent URLs or `cta` identifiers. Any links not supported by the export remain for ARTICLES to resolve.
+Keep the existing next-step actions and their destinations. Put suggestions about actions for the complete playlist, the artwork page, or the Art Gallery index in a separate review note. The import leaves links, CTA configuration, and embed destinations as saved.
 
 ## Permitted editing and protected identities
 
-You may change title, dek, metadata, prose, headings, and section order. Photograph captions belong to PHOTOS and are not editable through ARTICLES. You may add or remove **text-only** editorial sections when doing so strengthens the narrative. Preserve the original artwork section, all provided room images, the palette section and their associated IDs. Do not make up paintings, rooms, paint names, artist facts, photo IDs, palette IDs, or external destinations. Treat the source's color selection as a subjective paint-chip interpretation, not an exact color extraction.
+You may change the title, dek, meta description, prose, headings, heading levels, and section order. Add or remove text-only sections to introduce the article, connect ideas, consolidate commentary, or close the piece. The section count may change. Photograph captions come from PHOTOS and stay as saved by that department.
 
-The `article_id` belongs to an existing draft and must remain unchanged. Existing `section.id` values, when present, must remain attached to the same section. When adding a section, omit `id` rather than invent a database ID. Do not attach a photo ID to a text-only section. Preserve the same photo and palette ID on their respective sections. Do not add undocumented keys to the importable schema.
+Keep the top-level `id`, `slug`, and `editorial_revision` from the export. Keep the original ID on each section you retain. For a new section, omit `id` and use `text`, `header`, or `list` with no photo, palette, or image filename. Keep every existing artwork, room photo, palette, embed, and CTA section. Retain its existing ID and any `asset_id`, `palette_id`, and `image_file`. You may move these sections and revise their headings. You may add prose to an image by changing its kind from `image` to `image_text`. Keep existing embed and CTA bodies intact.
 
 ## Required return format
 
-Return **one complete `article.json` file**, UTF-8 encoded, as a JSON object. No Markdown code fences, no explanatory prose inside the JSON, and no ellipses or placeholder values. The top-level representation and permitted fields must be supplied by **ARTICLES' actual export/import contract**; do not guess database columns or rename them. The current `ArticleService::saveArticle()` accepts article fields such as `id`, `title`, `slug`, `dek`, `meta_description`, `sections`; each section accepts `id` (existing only), `sort_order`, `kind`, `heading`, `heading_level`, `body`, `asset_id`, `palette_id`. Current kinds are `text`, `image`, `image_text`, `header`, `list`, `embed`, `cta`, and `palette_link`. **This is only the existing persistence shape, not a claim that an ARTICLES AI import endpoint exists yet.** Follow the exact schema provided inside the export package once that facility is implemented.
+Return one UTF-8 `article.json` containing a JSON object that follows the export's field names. Include `title` and the complete `sections` array. Use at most 255 characters for `title`, `dek`, and each `heading`, and at most 320 for `meta_description`. Use `h1` through `h6` for `heading_level`, or null for the default. Provide prose as strings with `\n\n` between paragraphs. Omit Markdown fences, placeholders, and extra keys.
 
-Every section must have a coherent sequential `sort_order` starting at zero. Use valid existing section kinds. Return full text in `body` as plain UTF-8 strings, using `\n\n` to separate paragraphs; retain unchanged visual reference IDs. Import validation will decide whether to accept a returned document; your instructions are not permission to change published articles or create a new article ID.
+Arrange the sections in the order readers should see them. ARTICLES assigns consecutive `sort_order` values from the array order and creates IDs for new sections on Save. Import loads editorial changes into the draft editor for review. Publication requires a separate action.
 
 If you have concerns about missing photographs, provenance, possible factual errors, or suggested layouts unsupported by the schema, supply those as a **separate review note**, not as extra keys inside `article.json`.

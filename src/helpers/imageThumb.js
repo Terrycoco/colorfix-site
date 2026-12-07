@@ -33,15 +33,15 @@ export function photoThumbStyle(source) {
 
 // Full-composition PHOTOS display image. A supplied capability is issued by the
 // authorized PHP response; the browser never grants access or invents signatures.
-export function photoDisplayUrl(photoLibraryId, originalUrl = "", deliveryUrl = "", width = 1920) {
+export function photoDisplayUrl(photoLibraryId, originalUrl = "", deliveryUrl = "", width = 1920, cropType = "original") {
   if (deliveryUrl) {
     const url = new URL(deliveryUrl, typeof window === "undefined" ? "https://colorfix.invalid" : window.location.origin);
     url.searchParams.set("w", String(width));
-    url.searchParams.set("crop_type", "original");
+    url.searchParams.set("crop_type", cropType);
     url.searchParams.set("fit", "inside");
     return `${url.pathname}${url.search}`;
   }
-  const thumbnail = photoThumbUrl(photoLibraryId, width, 88, originalUrl, "original");
+  const thumbnail = photoThumbUrl(photoLibraryId, width, 88, originalUrl, cropType);
   return thumbnail ? `${thumbnail}&fit=inside` : originalUrl;
 }
 
@@ -67,10 +67,10 @@ export function photoImageProps(photoLibraryId, original = "", { width = 320, cr
   };
 }
 
-export function slidePhotoUrl(item, width = 1920) {
+export function slidePhotoUrl(item, width = 1920, cropType = "playlist") {
   const value = item?.image_url || "";
   const embeddedId = String(value).startsWith("photo:") ? String(value).slice(6).split("|")[0] : "";
-  return photoDisplayUrl(item?.photo_library_id || embeddedId, originalPhotoUrl(value), item?.display_image_url || "", width);
+  return photoDisplayUrl(item?.photo_library_id || embeddedId, originalPhotoUrl(value), item?.display_image_url || "", width, cropType);
 }
 
 export function nextSlidePhotoUrls(slides, activeIndex, count = 2) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAppState } from '@context/AppStateContext';
 import {API_FOLDER} from '@helpers/config';
 import { makePhotoRef, parsePhotoRef } from '@helpers/assetImage';
@@ -162,6 +163,7 @@ export default function ItemEditPage() {
 
        <div className="w-1/4 pl-4 pr-3">
         <p className="text-xs font-semibold mt-2">All Items</p>
+        <Link className="text-sm underline" to="/admin/home-layout">Arrange homepage tiles</Link>
         <ul className="mt-2 space-y-1">
         {items.map(item => (
           <li

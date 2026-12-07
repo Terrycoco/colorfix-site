@@ -5,6 +5,7 @@ namespace App\PHOTOS\Services;
 
 use App\PHOTOS\Config\PhotoCropPresets;
 use App\PHOTOS\Repos\PdoPhotoCropRepository;
+use PDO;
 use InvalidArgumentException;
 
 /**
@@ -15,6 +16,11 @@ use InvalidArgumentException;
  */
 final class PhotoCropService
 {
+    public static function fromPdo(PDO $pdo): self
+    {
+        return new self(new PdoPhotoCropRepository($pdo));
+    }
+
     public function __construct(private PdoPhotoCropRepository $repository)
     {
     }
@@ -48,8 +54,21 @@ final class PhotoCropService
         $row = $this->repository->find($photoLibraryId, $type);
         if ($row === null) {
             return ['photo_library_id' => $photoLibraryId, 'crop_type' => $type,
-                'is_custom' => false] + $this->centerCrop($imageWidth, $imageHeight, $type);
+                'is_custom' => false, 'use_for_playlist' => false] + $this->centerCrop($imageWidth, $imageHeight, $type);
         }
+        return $this->validatedCrop($row, $imageWidth, $imageHeight);
+    }
+
+    public function getPlaylistCrop(int $photoLibraryId, int $imageWidth, int $imageHeight): ?array
+    {
+        $this->assertImage($photoLibraryId, $imageWidth, $imageHeight);
+        $row = $this->repository->findPlaylistCrop($photoLibraryId);
+        return $row === null ? null : $this->validatedCrop($row, $imageWidth, $imageHeight);
+    }
+
+    private function validatedCrop(array $row, int $imageWidth, int $imageHeight): array
+    {
+        $type = (string) $row['crop_type'];
         $crop = [
             'crop_x' => (float) $row['crop_x'],
             'crop_y' => (float) $row['crop_y'],
@@ -58,8 +77,8 @@ final class PhotoCropService
         ];
         // Fail explicitly on corrupt/outdated crop data rather than display an arbitrary crop.
         $this->assertCrop($crop, $imageWidth, $imageHeight, $type);
-        return ['photo_library_id' => $photoLibraryId, 'crop_type' => $type,
-            'is_custom' => true] + $crop;
+        return ['photo_library_id' => (int) $row['photo_library_id'], 'crop_type' => $type,
+            'is_custom' => true, 'use_for_playlist' => (int) ($row['use_for_playlist'] ?? 0) === 1] + $crop;
     }
 
     /** Centered largest rectangle of the requested aspect ratio. */

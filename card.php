@@ -8,5 +8,5 @@ require_once __DIR__ . '/api/functions/card-config.php';
 $config = loadCardConfig($pdo ?? null);
 $target = normalizeCardTargetUrl((string)($config['target_url'] ?? '/'));
 
-header('Location: ' . $target, true, 302);
+header('Location: ' . \App\ANA\Services\ANASourceUrl::forward($target, $_GET, 'bc'), true, 302);
 exit;

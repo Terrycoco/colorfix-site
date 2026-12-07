@@ -71,5 +71,6 @@ export function isInternalViewer() {
 }
 
 export function shouldIgnoreAnalytics() {
-  return isInternalViewer() && !isAnalyticsTestMode();
+  // A stale Test Mode preference must never re-enable our own visits.
+  return isInternalViewer();
 }

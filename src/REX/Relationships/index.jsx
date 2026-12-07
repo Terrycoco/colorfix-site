@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_FOLDER } from "@helpers/config";
+import { sharePageUrl } from "@helpers/sourceParam";
 
 import {
   AdminDataGrid,
@@ -580,7 +581,7 @@ function RexChildDrawer({
     if (!fullUrl) return;
 
     try {
-      await copyTextToClipboard(fullUrl);
+      await copyTextToClipboard(sharePageUrl(fullUrl, experienceKey === "client" ? "client" : "share"));
       onCopyStatus("Copied");
     } catch {
       onCopyStatus("Copy failed");

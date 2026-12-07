@@ -1,8 +1,10 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import { useNavigate } from "react-router-dom";
 
 import {
   API_FOLDER,
@@ -18,6 +20,7 @@ import MarketingWorkspace
 import {
   AdminButton,
   AdminDataGrid,
+  AdminDialog,
   AdminEmptyState,
   AdminFullScreenOverlay,
   AdminMediaPreview,
@@ -58,6 +61,48 @@ export default function PubAnalyzeStage({
 }) {
   const dialog =
     useAdminDialog();
+  const navigate = useNavigate();
+  const [markChoice, setMarkChoice] = useState(null);
+  const [markIndex, setMarkIndex] = useState(0);
+  const [publicationNotice, setPublicationNotice] = useState("");
+  const [publishingSource, setPublishingSource] = useState(false);
+  const markChoiceResolve = useRef(null);
+  useEffect(() => () => markChoiceResolve.current?.(null), []);
+
+  function finishMarkChoice(action) {
+    markChoiceResolve.current?.(action ? { action, identity: markChoice[markIndex] } : null);
+    markChoiceResolve.current = null;
+    setMarkChoice(null);
+  }
+
+  async function publishMarkSource(type) {
+    const identity = analysis?.mark_identity;
+    if (!identity || publishingSource) return;
+    const article = type === "article";
+    const accepted = await dialog.confirm({
+      title: article ? "Publish this article?" : "Make this playlist public?",
+      message: "This updates the ColorFix site only.",
+      confirmLabel: article ? "Publish article" : "Make playlist public",
+    });
+    if (!accepted) return;
+    setPublishingSource(true);
+    setPublicationNotice("");
+    try {
+      const response = await fetch(`${API_FOLDER}/v2/admin/${article ? "articles/publication.php" : "playlists/set-public.php"}`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(article ? { article_id: identity.article_id, action: "publish" } : { playlist_id: identity.playlist_id }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Could not change visibility.");
+      setPublicationNotice(article ? "Article published on ColorFix."
+        : Number(data.item?.is_active) === 0 ? "Playlist visibility is public. Activate it in the Playlist Editor to enable playback."
+        : "Playlist is public on ColorFix.");
+    } catch (failure) {
+      setPublicationNotice(failure.message);
+    } finally {
+      setPublishingSource(false);
+    }
+  }
 
   const {
     errors:
@@ -610,9 +655,10 @@ export default function PubAnalyzeStage({
 
 
     // Check MARK before clearing the current workbench or starting a run.
-    // A declined MARK offer explicitly chooses the legacy analysis path.
     setAnalyzing(true);
+    setPublicationNotice("");
     let analysisMode = "regular";
+    let markIdentity = null;
     try {
       const availabilityResponse = await fetch(ANALYZE_URL, {
         method: "POST",
@@ -629,13 +675,18 @@ export default function PubAnalyzeStage({
         throw new Error(availability?.error || "Could not check MARK analysis availability.");
       }
       if (availability.has_mark_analysis) {
-        const useMark = await dialog.confirm({
-          title: "MARK Analysis Available",
-          message: "This playlist has a saved MARK analysis. Use its recommendations, or run the regular analysis?",
-          confirmLabel: "Use MARK Analysis",
-          cancelLabel: "Regular Analysis",
+        const choice = await new Promise(resolve => {
+          markChoiceResolve.current = resolve;
+          setMarkIndex(0);
+          setMarkChoice(availability.mark_analyses);
         });
-        analysisMode = useMark ? "mark" : "regular";
+        if (!choice || choice.action === "view") {
+          setAnalyzing(false);
+          if (choice) navigate("/admin/mark", { state: { section: "analysis", markSelection: choice.identity } });
+          return;
+        }
+        analysisMode = choice.action;
+        markIdentity = choice.identity;
       }
     } catch (err) {
       setError(err?.message || "Could not check MARK analysis availability.");
@@ -704,6 +755,7 @@ export default function PubAnalyzeStage({
                   id,
                 analysis_mode:
                   analysisMode,
+                ...(analysisMode === "mark" ? { mark_identity: markIdentity } : {}),
               }),
           }
         );
@@ -741,29 +793,17 @@ export default function PubAnalyzeStage({
       let resolvedSourcePingback =
         "";
 
-      try {
-        resolvedSourcePingback =
-          await fetchRex(
-            id,
-            "pinterest"
+      if (analysisMode !== "mark") {
+        try {
+          resolvedSourcePingback = await fetchRex(id, "pinterest");
+        } catch (rexError) {
+          throw new Error(
+            `Could not resolve source playlist pingback: ${rexError?.message || rexError}`
           );
-      } catch (rexError) {
-        throw new Error(
-          `Could not resolve source playlist pingback: ${
-            rexError?.message ||
-            rexError
-          }`
-        );
-      }
-
-      if (
-        isEmptyValue(
-          resolvedSourcePingback
-        )
-      ) {
-        throw new Error(
-          "Source playlist REX returned no pingback URL."
-        );
+        }
+        if (isEmptyValue(resolvedSourcePingback)) {
+          throw new Error("Source playlist REX returned no pingback URL.");
+        }
       }
 
       setSourcePingback(
@@ -825,7 +865,7 @@ export default function PubAnalyzeStage({
                   ...normalized,
 
                   pingback:
-                    isDeferredYoutubeTeaser(
+                    analysisMode === "mark" ? normalized.pingback : isDeferredYoutubeTeaser(
                       normalized
                     )
                       ? ""
@@ -882,6 +922,7 @@ export default function PubAnalyzeStage({
 
 
       if (
+        analysisMode !== "mark" &&
         nextProposals.length ===
           0 &&
         unexpectedFailures.length >
@@ -1192,7 +1233,7 @@ export default function PubAnalyzeStage({
     useMemo(
       () =>
         visibleProposals.filter(
-          (proposal) => proposal.include
+          (proposal) => proposal.include && !isAcceptedCreate(proposal)
         ),
       [visibleProposals]
     );
@@ -1224,6 +1265,9 @@ export default function PubAnalyzeStage({
       () =>
         selectedProposals.map(
           (proposal) => {
+            if (proposal.ingredients?.mark_order) {
+              return Object.fromEntries(analyzeManagerOutputFields.map(({ key }) => [key, proposal[key]]));
+            }
             const box =
               {};
 
@@ -1558,11 +1602,13 @@ export default function PubAnalyzeStage({
     );
 
 
+    const legacyExistingCount = (data.created || []).filter(entry => entry.asset?.idempotent).length;
+    const existingCount = Number(data.existing_count || 0) + legacyExistingCount;
     const createdCount =
       Number(
         data.created_count ||
         0
-      );
+      ) - legacyExistingCount;
 
     const queuedCount =
       Number(
@@ -1590,6 +1636,22 @@ export default function PubAnalyzeStage({
 
     const createSummaryParts =
       [];
+    if (existingCount > 0) createSummaryParts.push(`${existingCount} already created`);
+    const outcomeByKey = new Map();
+    for (const [entries, label] of [[data.created, "Created"], [data.queued, "Queued"], [data.existing, "Already Exists"], [data.failed, "Failed"]]) {
+      for (const result of entries || []) {
+        const box = sealedBoxes[result.index];
+        if (!box) continue;
+        outcomeByKey.set(createBoxKey(box), {
+          label: label === "Created" && result.asset?.idempotent ? "Already Exists" : label,
+          error: result.error || result.message || "",
+        });
+      }
+    }
+    setProposals(current => current.map(proposal => {
+      const outcome = outcomeByKey.get(createBoxKey(proposal));
+      return outcome ? { ...proposal, createOutcome: outcome, include: outcome.label === "Failed" } : proposal;
+    }));
 
 
     if (createdCount > 0) {
@@ -1643,6 +1705,10 @@ export default function PubAnalyzeStage({
     }
 
 
+    const removedCount = data.removed_pub_asset_ids?.length || 0;
+    if (removedCount) createSummaryParts.push(`${removedCount} superseded asset${removedCount === 1 ? "" : "s"} removed`);
+    createSummaryParts.push(...(data.cleanup_warnings || []));
+
     const createSummary =
       createSummaryParts.length
         ? createSummaryParts.join(
@@ -1663,13 +1729,6 @@ export default function PubAnalyzeStage({
         ? data.failed
         : [];
 
-    const unexpectedCreateFailures =
-      createFailures.filter(
-        (failure) =>
-          !hasOperationalPubCom(
-            failure
-          )
-      );
 
 
     /*
@@ -1678,7 +1737,7 @@ export default function PubAnalyzeStage({
      * failed asset even after the successful siblings have already moved on.
      */
     const detailedCreateFailures =
-      unexpectedCreateFailures.map(
+      createFailures.map(
         (failure) => {
           const batchIndex =
             Number(
@@ -1805,7 +1864,7 @@ export default function PubAnalyzeStage({
 
     const acceptedCount =
       createdCount +
-      queuedCount;
+      queuedCount + existingCount;
 
     const fullCreateSuccess =
       failedCount ===
@@ -1813,7 +1872,9 @@ export default function PubAnalyzeStage({
       acceptedCount >
         0 &&
       acceptedCount ===
-        sealedBoxes.length;
+        sealedBoxes.length &&
+      (analysis?.analysis_mode !== "mark" || proposals.every(proposal =>
+        isAcceptedCreate(proposal) || outcomeByKey.has(createBoxKey(proposal))));
 
 
     if (fullCreateSuccess) {
@@ -1969,8 +2030,8 @@ export default function PubAnalyzeStage({
                   : "Assets Already Created",
               message:
                 count === 1
-                  ? "This asset combo has already been created. Replace it?"
-                  : `${count} asset combos have already been created. Replace them?`,
+                  ? "Rebuild this asset in place and send it back for approval?"
+                  : `Rebuild these ${count} assets in place and send them back for approval?`,
               confirmLabel:
                 count === 1
                   ? "Replace"
@@ -2128,6 +2189,7 @@ await submitCreate(
         );
 
   const canEditSingleProduct =
+    analysis?.analysis_mode !== "mark" &&
     outputFilter !==
       "all" &&
     Boolean(
@@ -2137,6 +2199,22 @@ await submitCreate(
 
   return (
     <>
+      <AdminDialog open={Boolean(markChoice)} title="Saved MARK analysis"
+        onCancel={() => finishMarkChoice(null)}
+        actions={[
+          { label: "Use MARK Analysis", onClick: () => finishMarkChoice("mark"), autoFocus: true },
+          { label: "Create New Analysis", variant: "secondary", onClick: () => finishMarkChoice("regular") },
+          { label: "View MARK Analysis", variant: "secondary", onClick: () => finishMarkChoice("view") },
+          { label: "Cancel", variant: "secondary", onClick: () => finishMarkChoice(null) },
+        ]}>
+        {markChoice?.length > 1 && <label>Saved analysis
+          <select value={markIndex} onChange={event => setMarkIndex(Number(event.target.value))}>
+            {markChoice.map((item, index) => <option key={index} value={index}>
+              {item.analysis_type} · {item.article_id ? `Article #${item.article_id} + ` : ""}Playlist #{item.playlist_id}
+            </option>)}
+          </select>
+        </label>}
+      </AdminDialog>
       <div className="admin-detail-workarea">
         <AdminToolbar>
           <label className="admin-field admin-field--compact">
@@ -2175,7 +2253,7 @@ await submitCreate(
               aria-label="Search source playlist by title"
               autoComplete="off"
               value={playlistSearch}
-              disabled={loadingPlaylists}
+              disabled={loadingPlaylists || analyzing}
               onChange={(event) => {
                 const value = event.target.value;
                 setPlaylistSearch(value);
@@ -2252,6 +2330,21 @@ await submitCreate(
           />
         ) : (
           <AdminStack gap="md" fill>
+            {analysis?.article_seo && <AdminNotice>
+              SEO {analysis.article_seo.changed ? "updated" : "already current"} for Article #{analysis.article_seo.article_id}.
+            </AdminNotice>}
+            {analysis?.analysis_mode === "mark" && analysis.skipped?.length > 0 && <AdminNotice>
+              <ul>{analysis.skipped.map(item => <li key={item.mark_asset_index}>
+                Already Exists · #{item.pub_asset_id}. {item.reason}
+              </li>)}</ul>
+            </AdminNotice>}
+            {analysis?.analysis_mode === "mark" && <AdminToolbar>
+              {analysis.mark_identity?.article_id > 0 && <AdminButton type="button" variant="secondary"
+                disabled={publishingSource} onClick={() => publishMarkSource("article")}>Publish article</AdminButton>}
+              <AdminButton type="button" variant="secondary" disabled={publishingSource}
+                onClick={() => publishMarkSource("playlist")}>Make playlist public</AdminButton>
+            </AdminToolbar>}
+            {publicationNotice && <AdminNotice>{publicationNotice}</AdminNotice>}
             <AdminSectionHeader
               title={analysis?.source?.title || "Playlist"}
               meta={
@@ -2299,6 +2392,18 @@ await submitCreate(
                     Call Mark
                   </AdminButton>
 
+                  {analysis?.analysis_mode === "mark" && proposals.filter(proposal =>
+                    proposal.ingredients?.mark_order?.replacement_asset_id && !isAcceptedCreate(proposal)).length > 1 && (
+                    <AdminButton type="button" variant="secondary" onClick={() => {
+                      changeOutputFilter("all");
+                      setProposals(current => current.map(proposal => ({
+                        ...proposal, include: Boolean(proposal.ingredients?.mark_order?.replacement_asset_id)
+                          && !isAcceptedCreate(proposal),
+                      })));
+                      setHandoffOpen(true);
+                    }}>Replace All</AdminButton>
+                  )}
+
                   <AdminButton
                     type="button"
                     disabled={selectedCount === 0}
@@ -2307,7 +2412,8 @@ await submitCreate(
                       setHandoffOpen(true);
                     }}
                   >
-                    Send to CREATE ({selectedCount})
+                    {selectedProposals.some(proposal => proposal.createOutcome?.label === "Failed")
+                      ? `Retry outstanding (${selectedCount})` : `Send to CREATE (${selectedCount})`}
                   </AdminButton>
                 </>
               }
@@ -2329,7 +2435,18 @@ await submitCreate(
             >
               <thead>
                 <tr>
-                  <th>Use</th>
+                  <th>
+                    {analysis?.analysis_mode === "mark" && visibleProposals.some(proposal => !isAcceptedCreate(proposal)) ? (
+                      <input type="checkbox" aria-label="Select all visible proposals"
+                        checked={visibleProposals.every(proposal => isAcceptedCreate(proposal) || proposal.include)}
+                        onChange={event => {
+                          const include = event.target.checked;
+                          const visibleKeys = new Set(visibleProposals.map(proposal => proposal.proposal_key));
+                          setProposals(current => current.map(proposal =>
+                            visibleKeys.has(proposal.proposal_key) && !isAcceptedCreate(proposal) ? { ...proposal, include } : proposal));
+                        }} />
+                    ) : "Use"}
+                  </th>
                   <th>Order</th>
                   <th>Output</th>
 
@@ -2373,7 +2490,11 @@ await submitCreate(
                       <td>
                         <input
                           type="checkbox"
+                          aria-label={proposal.ingredients?.mark_order?.replacement_asset_id
+                            ? `Select replacement for asset #${proposal.ingredients.mark_order.replacement_asset_id}`
+                            : `Select order ${proposal.display_order}`}
                           checked={proposal.include}
+                          disabled={isAcceptedCreate(proposal)}
                           onChange={(event) =>
                             updateProposal(
                               proposal.proposal_key,
@@ -2392,6 +2513,14 @@ await submitCreate(
                           {product?.contract?.label ||
                             humanize(proposal.asset_type)}
                         </div>
+                        {proposal.ingredients?.mark_order?.replacement_asset_id && !isAcceptedCreate(proposal) && (
+                          <div className="admin-grid-cell__secondary">
+                            Already Exists · #{proposal.ingredients.mark_order.replacement_asset_id}
+                          </div>
+                        )}
+                        {proposal.createOutcome && <div className="admin-grid-cell__secondary">
+                          {proposal.createOutcome.label}{proposal.createOutcome.error ? ` · ${proposal.createOutcome.error}` : ""}
+                        </div>}
 
                         {String(proposal?.asset_type || "")
                           .trim()
@@ -2444,6 +2573,7 @@ await submitCreate(
                           width={200}
                           rows={3}
                           value={proposal.search_title}
+                          readOnly={isAcceptedCreate(proposal)}
                           onChange={(event) =>
                             updateProposal(
                               proposal.proposal_key,
@@ -2460,6 +2590,7 @@ await submitCreate(
                           width={330}
                           rows={5}
                           value={proposal.description}
+                          readOnly={isAcceptedCreate(proposal)}
                           onChange={(event) =>
                             updateProposal(
                               proposal.proposal_key,
@@ -2472,6 +2603,14 @@ await submitCreate(
                       </td>
 
                       <td>
+                        {proposal.ingredients?.mark_order?.replacement_asset_id && !isAcceptedCreate(proposal) && (
+                          <AdminButton type="button" variant="secondary" onClick={() => {
+                            setProposals(current => current.map(row => ({
+                              ...row, include: row.proposal_key === proposal.proposal_key,
+                            })));
+                            setHandoffOpen(true);
+                          }}>Replace</AdminButton>
+                        )}
                         <AdminButton
                           type="button"
                           variant="secondary"
@@ -2642,6 +2781,14 @@ function productForProposal(
 }
 
 
+function createBoxKey(box) {
+  return JSON.stringify([box.pub_run_id, box.source_type, box.source_id, box.asset_type, box.sort_order]);
+}
+
+function isAcceptedCreate(proposal) {
+  return ["Created", "Queued", "Already Exists"].includes(proposal.createOutcome?.label);
+}
+
 function normalizeProposal(
   proposal,
   index
@@ -2669,9 +2816,7 @@ function normalizeProposal(
       index + 1,
 
     include:
-      proposal
-        .include !==
-      false,
+      proposal.include ?? !proposal.ingredients?.mark_order?.replacement_asset_id,
 
     search_title:
       proposal

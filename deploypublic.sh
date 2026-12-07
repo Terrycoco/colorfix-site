@@ -14,7 +14,7 @@ deploy_ssh "mkdir -p '$REMOTE_PATH/playlists'"
 deploy_ssh "mkdir -p '$REMOTE_PATH/public/fonts'"
 deploy_rsync -avz --chmod=F644 \
   -e "$RSYNC_SSH" \
-  .htaccess sitemap.php playlist-share.php oauth-google.php qr.php card.php pv.php t.php "$REMOTE_TARGET:$REMOTE_PATH/"
+  .htaccess sitemap.php article.php playlist-share.php oauth-google.php qr.php card.php pv.php t.php "$REMOTE_TARGET:$REMOTE_PATH/"
 
 # Keep Search Console ownership verification available in root-only deployments.
 # Vite also copies this public asset to dist/ for regular site deployments.

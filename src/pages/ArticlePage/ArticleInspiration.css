@@ -52,16 +52,9 @@
   min-width: 0;
 }
 .cf-article-inspiration__figure img {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 5;
   max-height: 670px;
-  object-fit: contain;
-  object-position: top center;
 }
 .cf-article-inspiration__figure figcaption {
-  margin-top: .8rem;
   font-family: var(--cf-editorial-sans);
   color: var(--cf-muted);
   font-size: .75rem;

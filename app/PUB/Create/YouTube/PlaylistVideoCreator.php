@@ -2417,6 +2417,7 @@ final class PlaylistVideoCreator implements PubComWorkerContract
             ]
             ?? null
         );
+        if (isset($ingredients['thumbnail'])) $this->assertCoverIngredient($ingredients['thumbnail']);
 
 
         $this->assertMusicIngredient(
@@ -3103,10 +3104,20 @@ final class PlaylistVideoCreator implements PubComWorkerContract
      *
      * @return array{file_path:string,url:string}
      */
+    public function recreateThumbnail(int $assetId, array $thumbnail): array
+    {
+        $dir = rtrim($this->projectRoot, DIRECTORY_SEPARATOR) . '/public/pub_assets/youtube';
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new RuntimeException('Could not open the YouTube asset directory.');
+        }
+        return $this->renderThumbnail($assetId, $thumbnail, $dir, '-' . bin2hex(random_bytes(8)));
+    }
+
     private function renderThumbnail(
         int $pubAssetId,
         array $cover,
-        string $targetDir
+        string $targetDir,
+        string $version = ''
     ): array {
         $this->assertCoverIngredient(
             $cover
@@ -3187,7 +3198,7 @@ final class PlaylistVideoCreator implements PubComWorkerContract
                 )
                 . '/'
                 . $pubAssetId
-                . '-thumbnail.jpg';
+                . '-thumbnail' . $version . '.jpg';
 
 
             $temporaryPath =
@@ -3254,7 +3265,7 @@ final class PlaylistVideoCreator implements PubComWorkerContract
                 'url' =>
                     '/public/pub_assets/youtube/'
                     . $pubAssetId
-                    . '-thumbnail.jpg',
+                    . '-thumbnail' . $version . '.jpg',
             ];
 
         } finally {

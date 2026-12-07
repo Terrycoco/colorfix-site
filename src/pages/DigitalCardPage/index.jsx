@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import BrandBumperLogo from '@components/BrandBumperLogo';
+import { withSourceParam } from '@helpers/sourceParam';
 import paintbrush from './paintbrush.png';
 import './digital-card.css';
 
-const HOME = 'https://colorfix.terrymarr.com/';
-const CONTACT = 'https://colorfix.terrymarr.com/send-note';
+const CONTACT_WEBSITE = 'https://colorfix.terrymarr.com/?src=bc';
 const YOUTUBE = 'https://www.youtube.com/@colorfixbyterry';
 const EMAIL = 'terry@terrymarr.com';
-const CARD_URL = 'https://colorfix.terrymarr.com/card';
+const CARD_URL = 'https://colorfix.terrymarr.com/card?src=bc';
 
 function createContactFile() {
   const vcf = [
@@ -18,7 +18,7 @@ function createContactFile() {
     'ORG:ColorFix by Terry',
     'TITLE:Color Designer',
     `EMAIL;TYPE=INTERNET,WORK:${EMAIL}`,
-    `URL:${HOME}`,
+    `URL:${CONTACT_WEBSITE}`,
     'NOTE:Interior and exterior color design',
     'END:VCARD',
     '',
@@ -67,8 +67,8 @@ export default function DigitalCardPage() {
           <button className="digital-card-primary" type="button" onClick={createContactFile}>Save Contact</button>
           <div className="digital-card-link-grid">
             <a href={`mailto:${EMAIL}`}>Email Terry</a>
-            <a href={CONTACT}>Contact Terry</a>
-            <a href={HOME}>Website</a>
+            <a href={withSourceParam('/send-note')}>Contact Terry</a>
+            <a href={withSourceParam('/')}>Website</a>
             <a href={YOUTUBE} target="_blank" rel="noopener noreferrer">YouTube</a>
           </div>
           <button className="digital-card-share" type="button" onClick={shareCard}>Share This Card</button>

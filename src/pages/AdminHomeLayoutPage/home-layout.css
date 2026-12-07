@@ -1,0 +1,88 @@
+.home-layout__header {
+  width: min(100%, 1320px);
+  padding: 1rem 0.75rem;
+  margin-inline: auto;
+}
+
+.home-layout__header h1 {
+  margin: 0 0 0.4rem;
+}
+
+.home-layout__header p {
+  margin: 0.4rem 0;
+}
+
+.home-layout__header p:empty {
+  display: none;
+}
+
+.home-layout__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.home-layout__actions button,
+.home-layout-tile-controls button,
+.home-layout__drag-label {
+  border: 1px solid #a3b5b5;
+  border-radius: 6px;
+  background: white;
+  color: #1b3033;
+  padding: 0.4rem 0.65rem;
+}
+
+.home-layout__actions button:first-child {
+  background: #146d72;
+  border-color: #146d72;
+  color: white;
+}
+
+.home-layout button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.home-layout-tile-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 12px;
+}
+
+.home-layout-tile-controls--over {
+  outline: 3px solid #00858a;
+  outline-offset: -3px;
+  z-index: 1;
+}
+
+.home-layout-tile-controls__buttons {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-end: 4px;
+  pointer-events: auto;
+}
+
+.home-layout-tile-controls button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+.home-layout-tile-controls__handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.home-layout__drag-label {
+  box-shadow: 0 3px 12px #0003;
+}
+
+.home-layout .home-masonry__tile:not(:has(.gallery-item > *)) .home-layout-tile-controls {
+  display: none;
+}

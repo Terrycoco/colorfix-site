@@ -10,7 +10,7 @@ final class ArticleHtmlService
     {
         $article = $item['article'] ?? null;
         $public = $article && ($article['status'] ?? '') === 'published' && !$preview;
-        $title = $article ? (string)$article['title'] : 'Article unavailable';
+        $title = $article ? (string)(($article['seo_title'] ?? '') ?: $article['title']) : 'Article unavailable';
         $description = $article ? trim(strip_tags((string)(($article['meta_description'] ?? '') ?: (($article['dek'] ?? '') ?: $title)))) : '';
         $canonical = $public ? self::ORIGIN . '/articles/' . rawurlencode((string)$article['slug']) : '';
         $image = $public ? ($item['hero']['optimized_urls']['1600'] ?? '') : '';

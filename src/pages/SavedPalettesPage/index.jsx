@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_FOLDER } from "@helpers/config";
+import { withSourceParam } from "@helpers/sourceParam";
 import "./saved-palettes-page.css";
 
 const LIST_URL = `${API_FOLDER}/v2/saved-palettes/list.php`;
@@ -262,7 +263,7 @@ export default function SavedPalettesPage() {
       return;
     }
 
-    window.location.assign(viewerUrl);
+    window.location.assign(withSourceParam(viewerUrl));
   }
 
   return (

@@ -1,19 +1,40 @@
 export const SOURCE_QUERY_PARAM = "src";
+export const ANA_SESSION_KEY = "ana_session_id";
 const ANA_SOURCE_KEY = "ana_src";
+const ANA_REFERRER_KEY = "ana_referrer";
+const CAMPAIGN_SOURCES = new Map([
+  ["pinterest", "pin"], ["pin.it", "pin"], ["pin", "pin"],
+  ["youtube", "yt"], ["youtu.be", "yt"], ["yt", "yt"],
+  ["business_card", "bc"], ["business-card", "bc"], ["bc", "bc"], ["qr", "bc"],
+  ...["sas", "share", "client", "google", "bing", "duckduckgo", "yahoo", "facebook", "sign1", "site", "admin"].map((key) => [key, key]),
+]);
 let initialized = false;
+
+function sourceFromQuery(search) {
+  const params = new URLSearchParams(search);
+  const explicit = params.get(SOURCE_QUERY_PARAM)?.trim() || "";
+  return explicit ? CAMPAIGN_SOURCES.get(explicit.toLowerCase()) || explicit
+    : CAMPAIGN_SOURCES.get(params.get("utm_source")?.trim().toLowerCase()) || "";
+}
 
 export function sourceFromReferrer(referrer, origin) {
   try {
     const url = new URL(referrer);
     if (url.origin === origin) return "";
     const host = url.hostname.toLowerCase();
+    if (url.protocol === "android-app:") {
+      if (host === "com.pinterest") return "pin";
+      if (host === "com.google.android.youtube") return "yt";
+      return "";
+    }
+    if (!/^https?:$/.test(url.protocol)) return "";
     if (/^(www\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(host)) return "google";
     if (host === "bing.com" || host.endsWith(".bing.com")) return "bing";
     if (host === "duckduckgo.com" || host.endsWith(".duckduckgo.com")) return "duckduckgo";
     if (host === "search.yahoo.com" || host.endsWith(".search.yahoo.com")) return "yahoo";
     if (host === "facebook.com" || host.endsWith(".facebook.com") || host === "fb.com") return "facebook";
     if (host === "youtube.com" || host.endsWith(".youtube.com") || host === "youtu.be") return "yt";
-    if (/^(www\.|[a-z]{2}\.)?pinterest\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(host)
+    if (/^(?:[a-z0-9-]+\.)*pinterest\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(host)
       || host === "pin.it") return "pin";
   } catch { /* No usable external referrer. */ }
   return "";
@@ -32,7 +53,7 @@ export function getCurrentSourceParam(search) {
         : "";
 
   try {
-    const source = new URLSearchParams(rawSearch).get(SOURCE_QUERY_PARAM)?.trim() || "";
+    const source = sourceFromQuery(rawSearch);
     if (source || search !== undefined || !initialized) return source;
     return window.sessionStorage.getItem(ANA_SOURCE_KEY) || "";
   } catch {
@@ -76,6 +97,18 @@ export function withSourceParam(url, source = getCurrentSourceParam()) {
   }
 }
 
+export function sharePageUrl(url, source = "share") {
+  return withSourceParam(url, source);
+}
+
+export function getJourneyReferrer() {
+  try {
+    return window.sessionStorage.getItem(ANA_REFERRER_KEY) ?? document.referrer;
+  } catch {
+    return typeof document === "undefined" ? "" : document.referrer;
+  }
+}
+
 function isNavigationUrl(value) {
   if (!value || String(value).startsWith("#")) return false;
   try {
@@ -90,13 +123,25 @@ function isNavigationUrl(value) {
 export function initializeSourcePropagation() {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
-  let internalReferrer = false;
-  try { internalReferrer = new URL(document.referrer).origin === window.location.origin; } catch { /* Direct entrance. */ }
+  let internalReferrer = null;
+  try {
+    const referrer = new URL(document.referrer);
+    if (referrer.origin === window.location.origin) internalReferrer = referrer;
+  } catch { /* Direct entrance. */ }
   let inherited = "";
-  try { if (internalReferrer) inherited = window.sessionStorage.getItem(ANA_SOURCE_KEY) || ""; } catch { /* Storage is optional. */ }
+  try {
+    if (internalReferrer) inherited = sourceFromQuery(internalReferrer.search) || window.sessionStorage.getItem(ANA_SOURCE_KEY) || "";
+    else {
+      const reload = window.performance.getEntriesByType("navigation")[0]?.type === "reload";
+      if (!reload) window.sessionStorage.removeItem(ANA_SESSION_KEY);
+      if (!reload || window.sessionStorage.getItem(ANA_REFERRER_KEY) === null || document.referrer) {
+        window.sessionStorage.setItem(ANA_REFERRER_KEY, document.referrer || "");
+      }
+    }
+  } catch { /* Storage is optional. */ }
   const source = getCurrentSourceParam(window.location.search)
     || sourceFromReferrer(document.referrer, window.location.origin)
-    || inherited || "";
+    || inherited || (!internalReferrer && /^\/card\/?$/.test(window.location.pathname) ? "bc" : "");
   rememberSource(source);
 
   const replace = window.history.replaceState.bind(window.history);

@@ -1,4 +1,4 @@
-UPDATED: 2026-11-21 12:05:44 PST
+UPDATED: 2026-11-27 16:51:45 PST
 
 # ANA — Department Manifest
 
@@ -34,7 +34,7 @@ No ANA Manager/Controller layer exists. Current services/repositories/endpoints 
 4. **Preserve event contracts:** Existing page/REX/article visits use `visit`; the homepage YouTube destination uses `click`/`outbound_link`; engagement readers reference `playlist_open` and `watch_more_click`. Do not invent a new `page_view` vocabulary or rename existing events during cleanup.
 5. **Sources:** Non-null `src` must exist in `src_params`; unknown values throw rather than silently becoming Direct. Null source is valid. Reporting labels may group keys, but storage retains the original key.
 6. **No bot inference from Direct:** A blank referrer, null source or missing user agent does not imply a crawler. Case-insensitive configured UA substrings apply only to analytics insertion, never site access or indexing.
-7. **Own devices:** Persistent `cf_internal_viewer` preference and verified-admin integration suppress ordinary events. Explicit test mode permits own-device test events; crawler filtering still applies to tests. The preference is never an admin credential.
+7. **Own devices:** Persistent `cf_internal_viewer` preference and verified-admin integration suppress all events, including events flagged `is_test`. Stored Test Mode cannot override exclusion. The preference is browser/profile-specific, not a hardware identifier: another browser, private browsing, or cleared storage needs its own identification. An existing `?cf_internal=1` or `?internal_viewer=1` visit marks that browser; successful Admin/SAS authentication also marks it. The preference is never an admin credential.
 8. **Trust boundary:** Retained user agent comes exclusively from the request header, bounded to 1000 UTF-8 characters. Other event context is substantially client-supplied; it is not authenticated proof of a visit, referrer, visitor or destination entitlement.
 9. **Counting semantics:** Current resource reports count event rows, not distinct people, tab sessions or network requests. Different event types/systems and REX entrances must not be added together as if they were unique visitors.
 10. **Read-only audit:** No historical classification/deletion, attribution rewrite, source registration, tracking change or landing-page implementation is authorized by this manifest.
@@ -79,7 +79,7 @@ All 14 current PHP files under `app/ANA/` are listed here. Relative locations be
 | `src/pages/REX/RexPublicPage/index.jsx` | Resolved destination providers/visit wrappers and manual route-REX visit before redirect. |
 | `src/pages/PlayerPage/index.jsx` | Direct player playlist visit wrapper after successful content load; POD branch does not use that wrapper. |
 | `src/components/GalleryItems/YouTubeItem.jsx` | Concrete ANA `click`/`outbound_link` producer with destination URL payload. |
-| `src/pages/AdminAnalyticsPage/index.jsx`; `ANAIgnoreSettings.jsx` | `/admin/analytics`: resource/source counts, visits drawer, source/referrer/UA/test details, confirmed deletion, test mode and crawler editing. |
+| `src/pages/AdminAnalyticsPage/index.jsx`; `ANAIgnoreSettings.jsx` | `/admin/analytics`: resource/source counts, visits drawer, source/referrer/UA/test details, confirmed deletion, own-browser exclusion status and crawler editing. |
 | `src/Analytics/AnalyticsProvider.jsx`, `useAnalytics.js`, `analyticsClient.js` | Older frontend context/hook/URL adapter. Provider still mounted by main entrypoint; hook has no current application consumer found. Client delegates to ANAClient; old hook omits ANA session/referrer context. |
 | `app/Analytics/Contracts/AnalyticsEventRepositoryInterface.php`, `DTO/AnalyticsEvent.php`, `Services/AnalyticsService.php`, `Repos/PdoAnalyticsEventRepository.php` | Older PHP event/reporting interfaces. Recording delegates into ANAService; reports still read raw source keys and page titles from REX route catalog. Current HTTP reports use ANA instead. |
 | `app/REX/Services/RexSitemapService.php`; `sitemap.php`; `.htaccess`; `public/robots.txt` | Dynamic site/REX sitemap composition and public delivery; REX owns current service, ANA supplies registry data. |
@@ -115,21 +115,21 @@ Endpoint validation requires a nonblank event key, not an event-name allowlist. 
 
 The HTTP contract uses snake_case: `event_key`, `is_test`, `reservation_id`, `reservation_token`, `resolver_key`, `resource_type`, `resource_id`, `experience_key`, `src`, `session_id`, `referrer`, `viewer_id`, `path`, `payload`. Client-supplied top-level UA does not populate retained `user_agent`.
 
-* `resolveSessionId()` exported from ANAProvider supplies a browser function using sessionStorage `ana_session_id`, a random UUID/fallback, and no inactivity timeout. It is a tab storage lifetime, not a timed visit session or SYSTEM login session. Storage failure yields null.
+* `resolveSessionId()` uses sessionStorage `ana_session_id` and a random UUID/fallback. A new outside or referrerless entrance starts a new journey in the tab. Internal navigation and reloads retain the session. There is no inactivity timeout. Storage failure yields null.
 * `ensureViewerId()` in `src/lib/viewer.js` persists a random UUID in localStorage `viewer_id`, with no explicit expiry. ANAProvider catches access failures; callers elsewhere do not universally do so. A UUID is a browser profile identifier, not a person's authenticated identity or a cross-device ID.
-* `resolveReferrer()` stores the first `document.referrer` under sessionStorage `ana_referrer`, including an empty string; subsequent providers/documents reuse it while present. Storage failure falls back to current document referrer.
+* Source initialization stores the entrance document's referrer under sessionStorage `ana_referrer`, including an empty string. The main and fast-player ANA providers reuse it through internal navigation. Storage failure falls back to the current document referrer.
 * `useANA().track()` sends `window.location.pathname`, not search/hash, and gets source at call time. Query-specific views such as `/picker?set=11` share `/picker` identity; the central page payload is empty and does not retain the set ID.
 * Standard `useANA` does not set `reservation_token`, even when it has a reservation ID; public resolve payload does not include token in its `rex` context. Token can still be visible in the event path. The older client/PHP DTO support an explicit token field; do not assume every row populates it.
 
 ### Source/referrer behavior
 
-`initializeSourcePropagation()` establishes attribution once per document: explicit `src` → recognized external `document.referrer` → stored `ana_src` only when the current referrer is same-origin → empty source. A new untagged Direct entrance clears the stored source. Recognized mappings include Google→`google`, Pinterest/`pin.it`→`pin`, YouTube/`youtu.be`→`yt`, Bing, DuckDuckGo, Yahoo and Facebook.
+`initializeSourcePropagation()` establishes attribution from explicit `src`, a recognized `utm_source`, a recognized external referrer, or the same-origin referrer and tab storage, in that order. A bare digital-card entrance defaults to `bc`. A new untagged Direct entrance clears the stored source. Pinterest and YouTube support their web domains and Android app referrers.
 
 `getCurrentSourceParam(search)` returns explicit search source when a search argument is supplied; ordinary calls use the current query then initialized session fallback. `withSourceParam()` and `applySourceToParams()` preserve source in internal links/parameters. Initial history replacement, patched push/replaceState, anchor mutation/click handling, and popstate support propagation. External destinations, downloads, fragments, file URLs and designated admin/API/static areas are excluded from automatic navigation rewriting. Current attribution deliberately overrides conflicting hardcoded internal source tags; it is not last-internal-link attribution.
 
 Google is therefore recognized when the browser supplies its referrer and `google` is accepted in `src_params`; ANA stores the actual referrer separately. An unknown external host can remain Direct in source grouping while retaining its referrer. No referrer recovery is possible when the browser/app does not supply one. QR origin is not inferred: a QR needs an explicit accepted campaign source (`src`); there is no universally guaranteed `qr` key. Tagged source is not proof that a visitor genuinely came from that platform. Filtering Googlebot/Google-InspectionTool user agents does not filter ordinary human browsers merely because their referrer/source is Google.
 
-**Preservation limit:** SPA navigation preserves original referrer/source, but referrer storage and source initialization have different reset rules. A later external entrance in the same tab can select a new source yet retain an old/empty `ana_referrer`. No inactivity/session reset synchronizes them. This is an implementation finding requiring a policy decision, not permission to alter existing attribution.
+SAS-generated links carry `src=sas`, general share actions use `src=share`, and business-card share and QR links use `src=bc`. `ANASourceUrl` forwards attribution through ColorFix redirects and tags ColorFix links in YouTube descriptions at packaging and shipping. Normal Pinterest packages already use `src=pin`. Canonical URLs and external destinations are left alone.
 
 ## 5. Public PHP entry points
 
@@ -170,7 +170,7 @@ Ignore normalization accepts a list of at most 100 strings, trimmed token length
 
 ### Frontend interfaces
 
-`ANAProvider({rex=null,viewerId=null,children})` supplies context without recording by itself. `useANA()` returns `track(eventKey, payload={}, resource={})`, resolving explicit resource fields before REX context. It catches recording failures, logs and returns null. `recordANAEvent(event, endpoint=defaultURL)` posts JSON with keepalive, applies test mode/local ignore, parses JSON, throws on unsuccessful response and persists server-recognized internal preference through the shared helper.
+`ANAProvider({rex=null,viewerId=null,children})` supplies context without recording by itself. `useANA()` returns `track(eventKey, payload={}, resource={})`, resolving explicit resource fields before REX context. It catches recording failures, logs and returns null. `recordANAEvent(event, endpoint=defaultURL)` posts JSON with keepalive, applies unconditional own-browser exclusion and test labeling for other clients, parses JSON, throws on unsuccessful response and persists server-recognized internal preference through the shared helper.
 
 `ANATrack({eventKey='visit',payload={},resource={},oncePerSession=false,children})` invokes track once per mounted wrapper via ref. Optional session key is `ana_once:{session_id}:{event_key}:{resource_type}:{resource_id}`. Storage is an optimization; unavailable storage does not intentionally block rendering/tracking. Marks are set before request success, not after durable insertion.
 
@@ -213,8 +213,8 @@ There is no explicit retention/TTL/purge job in the reviewed ANA code. Admin del
 3. **Separate user-events funnel:** Shared services/repos/endpoints and dashboard have different schemas, UTC timestamps, mutable baseline and active-event validation. Its source lookup is `tracking_sources`, not `src_params`; internal events may be stored/filtered rather than skipped. Recommend evaluating ANA ownership, not merging rows/contracts as a mechanical cleanup. No live import of its frontend helper was found, but that does not prove external API disuse.
 4. **Data/SEO coupling:** ANA registry drives tracking, REX sitemap and static SEO metadata. `pages-public.php` returns all rows, and prebuild sets `index,follow` for every registered subpage regardless of tracking/sitemap flags. `include_in_sitemap=0` is not noindex. Decide site-wide metadata ownership without redefining existing flags.
 5. **Layering:** Path normalization/page policy currently sits in event repository; report repository selects titles from other domains while service separately enriches some titles. Read-only joins are allowed, but validation/ownership responsibilities are mixed.
-6. **Browser-entry drift:** Main AppRouter mounts ANAProvider; fast `player-main.jsx` does not. Direct fast-player ANATrack can still submit a playlist visit, but default context supplies no ANA viewer/session/referrer; the legacy Analytics hook similarly lacks modern context. Do not claim complete context parity across every entrypoint.
-7. **Referrer/source reset drift:** Original referrer persists across later same-tab external entrances; source can reset/change on those entrances. Missing/blocked browser referrers cannot be restored by this code. Unknown source validation can reject the entire event even when path/content are valid.
+6. **Browser entrypoints:** Both the main AppRouter and fast player mount ANAProvider. The legacy Analytics hook still lacks modern context.
+7. **Attribution limits:** Missing or blocked browser referrers cannot be restored. Unknown explicit source validation can reject the event even when the destination path is valid.
 8. **Reporting semantics:** Aggregation groups by label and row count, does not exclude test rows by default, and does not deduplicate by reservation/session/viewer. The UI shows Direct for null/empty display labels and exposes actual source in detail. Tests and labels can affect apparent totals without changing stored source keys.
 9. **Contract/test drift:** Older tests expect raw `source_key` results or omit newer required columns/tables. Presence of tests is not evidence every current test passes. The standard dashboard does not expose the implemented engagement method.
 
@@ -226,7 +226,7 @@ No new department is recommended. ANA is the existing candidate for analytics co
 
 1. The app entrypoint initializes source propagation before React. The main router mounts ANAProvider and ANAPageTracker, including on direct `/search`, `/card`, `/browse-palettes` loads.
 2. Tracker observes pathname, guards StrictMode/effect replay with `lastNavigation`, and calls `track('visit', {}, {resource_type:'page'})`. Query-only changes do not produce another pathname visit. Returning to a path after another path can produce a new event; root instead has session deduplication.
-3. Client ignores marked own devices outside test mode, assembles context and posts. Public API constructs ANAEvent; service filters crawler/internal events and enriches server UA.
+3. Client ignores marked own devices regardless of test mode, assembles context and posts. Public API constructs ANAEvent; service filters crawler/internal events and enriches server UA.
 4. Repository strips search/hash/trailing slash from path, maps `/results/4` to `/`, queries `ana_pages WHERE path=:path AND track_enabled=1`; if absent returns 0. If found, validates non-null source and inserts with the resolved page ID.
 5. Page registration changes take effect through the next event's DB lookup without frontend rebuild. Registering a path with a query string does not create a matching ordinary-page identity; use `/browse-playlists`, not `/browse-playlists?src=google`.
 
@@ -299,7 +299,7 @@ Session ID, source and referrer storage have no timer reset. Viewer/internal mar
 | --- | --- |
 | `api/tests/ANAUserAgentIgnoreTest.php` | Specific/mixed-case crawlers, human/missing UA and client-payload UA rejection; isolated fake insertion repository/config. |
 | `api/tests/ANARecordingPolicyTest.php`; `fixtures/ANAFixtureDatabase.php` | Config cache/save, defaults, migration historical NULL, Direct/test/UA bounds, parameterized persistence, registered page-ID resolution, legacy adapter. Fixtures do not establish live page/source rows. |
-| `api/tests/ANAInternalDeviceTest.php` | Cookie and verified-session first-event exclusion, unverified sessions, own-device test bypass and historical preservation. |
+| `api/tests/ANAInternalDeviceTest.php` | Cookie and verified-session first-event exclusion, unverified sessions, own-device test-flag exclusion and historical preservation. |
 | `api/tests/ANASourceParamsTest.php`; `ANAClientSourceTest.php` | Accepted sources/migration, raw-key preservation/label report behavior, older FK compatibility. Historical expectations/schema may differ from current reports. |
 | `api/tests/ANAViewerTitlesTest.php` | Intended PV title fallback/count preservation; fixtures expect older source fields and omit some current dependencies. Needs current-source review before claiming it passes. |
 | `api/tests/ANARecordingHttpFixture.php`; `scripts/test-ana-recording.mjs` | Local fixture HTTP/browser recording, config auth/editing, crawler variants, internal/test policy, details/UA rendering and legacy URLs; uses temporary files/DB. Not executed for this documentation task. |
@@ -422,3 +422,7 @@ ARTICLES migration (2026-11-17): article title readers now import `App\ARTICLES\
 ## Article publication-aware visit timing (2026-11-21)
 
 ArticleRoute no longer records an article visit before retrieval. ArticlePage mounts existing ANATrack only after a successful published response and outside admin preview mode. Failed/missing/draft loads do not produce article visits. ANAService's verified-admin/internal-device/source policy is unchanged. Browser tests cover desktop/tablet/phone public visits and failed-load/preview exclusion; existing ANA policy tests remain in use. Sitemap article eligibility is supplied by ARTICLES, not ANA registry flags.
+
+## Clickpaths
+
+The authenticated events GET also accepts `clickpath_event_id` (positive integer). Returns `{ok,items}` for all recorded events with the anchor event's tab session ID, ordered by database timestamp and then event ID. Missing anchor or blank session returns an empty list. Source does not restrict the path. The first row is the earliest recorded step. Automatic REX events and test flags are retained.

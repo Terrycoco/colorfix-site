@@ -1,3 +1,5 @@
+import headingTag from "./headingTag";
+import { useId } from "react";
 import PaletteSwatch from "@components/Swatches/PaletteSwatch";
 import "./ArticlePalette.css";
 
@@ -8,6 +10,7 @@ const paragraphs = (value) => String(value ?? "")
 
 /** ARTICLE owns editorial placement; PALETTES/COLORS own the swatch data and UI. */
 export default function ArticlePalette({ section }) {
+  const headingId = useId();
   if (!section) return null;
   const swatches = Array.isArray(section.swatches) ? section.swatches : [];
   const brands = [...new Set(swatches.map((color) => String(color.brand_name || color.brand || "").trim()).filter(Boolean))];
@@ -17,11 +20,12 @@ export default function ArticlePalette({ section }) {
       ? "This study uses colors from multiple paint brands. Comparable colors can be selected from other manufacturers."
       : "";
 
-  // ArtworkRecipe puts the method explanation first, then the color analysis.
+  // The artwork palette composer supplies the disclaimer and commentary together.
   const [method, ...analysis] = paragraphs(section.body);
 
+  const Heading = headingTag(section);
   return (
-    <section className="cf-article-palette" aria-labelledby="cf-article-palette-title">
+    <section className="cf-article-palette" aria-labelledby={headingId}>
       <div className="cf-article-palette__inner">
         <div className="cf-article-palette__display">
           <div className="cf-article-palette__swatch-group">
@@ -38,9 +42,9 @@ export default function ArticlePalette({ section }) {
           </div>
         </div>
         <div className="cf-article-palette__copy">
-          <h2 className="cf-article-palette__heading" id="cf-article-palette-title">
+          <Heading className="cf-article-palette__heading" id={headingId}>
             {section.heading || "The Palette"}
-          </h2>
+          </Heading>
           {method ? <p className="cf-article-palette__paragraph">{method}</p> : null}
           {analysis.length > 0 ? (
             <div className="cf-article-palette__analysis">

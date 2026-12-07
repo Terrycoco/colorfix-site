@@ -33,22 +33,21 @@ final class ANAService
     {
         $userAgent = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
         if ($this->ignore->matches($userAgent)) return 0;
-        if (!$event->isTest) {
-            // This cookie is only an analytics opt-out, never authentication.
-            $marked = in_array(strtolower(trim((string)($_COOKIE['cf_internal_viewer'] ?? ''))), ['1', 'true', 'yes'], true);
-            if ($marked) return 0;
-            // Cover a first page event before the browser's async session check
-            // has marked local storage. Ordinary visitors incur no auth lookup.
-            if (!empty($_COOKIE[AdminSession::COOKIE]) && $this->isVerifiedAdmin !== null
-                && ($this->isVerifiedAdmin)()) {
-                setcookie('cf_internal_viewer', '1', [
-                    'expires' => time() + 365 * 24 * 60 * 60,
-                    'path' => '/', 'samesite' => 'Lax', 'httponly' => false,
-                    'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https',
-                ]);
-                return 0;
-            }
+        // Own-device exclusion applies even to events flagged as tests.
+        // This cookie is only an analytics opt-out, never authentication.
+        $marked = in_array(strtolower(trim((string)($_COOKIE['cf_internal_viewer'] ?? ''))), ['1', 'true', 'yes'], true);
+        if ($marked) return 0;
+        // Cover a first page event before the browser's async session check
+        // has marked local storage. Ordinary visitors incur no auth lookup.
+        if (!empty($_COOKIE[AdminSession::COOKIE]) && $this->isVerifiedAdmin !== null
+            && ($this->isVerifiedAdmin)()) {
+            setcookie('cf_internal_viewer', '1', [
+                'expires' => time() + 365 * 24 * 60 * 60,
+                'path' => '/', 'samesite' => 'Lax', 'httponly' => false,
+                'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                    || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https',
+            ]);
+            return 0;
         }
 
         // Only the server-observed header can populate this field. Preserve all

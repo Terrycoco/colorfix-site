@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import CTASection from "@components/CTASection";
 import { buildCtaHandlers, getCtaKey } from "@helpers/ctaActions";
@@ -18,28 +18,18 @@ import ArticleText from "./ArticleText";
 
 const GET_URL = `${API_FOLDER}/v2/articles/get.php`;
 const photoId = (photo) => Number(photo?.photo_library_id ?? photo?.id ?? 0);
+const isImage = (section) => section?.kind === "image" || section?.kind === "image_text";
+const isArtworkSource = (section) => section?.asset?.source_type === "art";
+const isInspirationHeading = (section) => /^(the\s+)?inspiration$/i.test(String(section.heading || "").trim());
 
-/** ArticlePage assembles editorial components from saved section kinds and structure. */
+/** Loads a saved article for its regular route or saved-draft view. */
 export default function ArticlePage() {
-  const navigate = useNavigate();
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const adminPreview = searchParams.get("admin") === "1";
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const ctas = useMemo(() => (item?.ctas || []).map((cta) => {
-    let params = cta.params || {};
-    if (typeof params === "string") {
-      try { params = JSON.parse(params); } catch { params = {}; }
-    }
-    params = params && typeof params === "object" ? params : {};
-    return { ...cta, params, label: params.label ?? cta.label, variant: "secondary" };
-  }).filter((cta) => cta.enabled !== false), [item]);
-  const playlistCtas = ctas.filter((cta) => getCtaKey(cta) === "playlist_link");
-  const ctaHandlers = useMemo(() => buildCtaHandlers({ navigate }), [navigate]);
-  const handleCta = (cta) => ctaHandlers[getCtaKey(cta)]?.(cta);
-
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -114,13 +104,43 @@ export default function ArticlePage() {
     };
   }, [item, loading, adminPreview]);
 
+  return loading || error || !item?.article ? (
+    <ArticleContainer>
+      {loading ? (
+        <p className="cf-article-status" role="status">Loading article…</p>
+      ) : error ? (
+        <p className="cf-article-status" role="alert">{error}</p>
+      ) : (
+        <p className="cf-article-status">Article not found.</p>
+      )}
+    </ArticleContainer>
+  ) : (
+    <ArticleContent item={item} adminPreview={adminPreview} />
+  );
+}
+
+/** Shared body for the article route and the editor’s working preview. */
+export function ArticleContent({ item, adminPreview = false, interactive = true }) {
+  const navigate = useNavigate();
+  const ctas = useMemo(() => (item?.ctas || []).map((cta) => {
+    let params = cta.params || {};
+    if (typeof params === "string") {
+      try { params = JSON.parse(params); } catch { params = {}; }
+    }
+    params = params && typeof params === "object" ? params : {};
+    return { ...cta, params, label: params.label ?? cta.label, variant: "secondary" };
+  }).filter((cta) => cta.enabled !== false), [item]);
+  const playlistCtas = ctas.filter((cta) => getCtaKey(cta) === "playlist_link");
+  const ctaHandlers = useMemo(() => buildCtaHandlers({ navigate }), [navigate]);
+  const handleCta = (cta) => {
+    if (interactive) ctaHandlers[getCtaKey(cta)]?.(cta);
+  };
+
   const hero = useMemo(() => {
     const article = item?.article || {};
     const sections = Array.isArray(item?.sections) ? item.sections : [];
     const images = sections.filter((s) => s?.asset?.rel_path);
-    const sourcePainting = images.find((s) =>
-      /^(the\s+)?inspiration$/i.test(String(s?.heading || "").trim())
-    )?.asset || null;
+    const sourcePainting = (images.find(isArtworkSource) || images.find(isInspirationHeading))?.asset || null;
     const firstRoom = images.find((s) => s.asset !== sourcePainting &&
       (s.kind === "image_text" || s.kind === "image"))?.asset || null;
 
@@ -142,161 +162,112 @@ export default function ArticlePage() {
     };
   }, [item]);
 
-  // The first unheaded text section is the recipe's authored introduction.
-  // Only the opening section is eligible; later unheaded text is not pulled forward.
-  const introduction = useMemo(() => {
-    const first = Array.isArray(item?.sections) ? item.sections[0] : null;
-    return first?.kind === "text" && !String(first.heading ?? "").trim()
-      ? String(first.body ?? "").trim()
-      : "";
-  }, [item]);
-
-  // The recipe's first named Inspiration section supplies the original artwork,
-  // notes and caption. Other sections remain hidden until their components exist.
-  const inspiration = useMemo(() => {
-    const sections = Array.isArray(item?.sections) ? item.sections : [];
-    return sections.find((section) =>
-      section?.kind === "image_text" &&
-      /^(the\s+)?inspiration$/i.test(String(section?.heading || "").trim())
-    ) || null;
-  }, [item]);
-
-  // Palette data is assembled by PALETTES through the ARTICLES public response.
-  const paletteSection = useMemo(() => {
-    const sections = Array.isArray(item?.sections) ? item.sections : [];
-    return sections.find((section) => section?.kind === "palette_link" && Number(section?.palette_id) > 0) || null;
-  }, [item]);
-
-  // Room studies remain in article section order. Alternate the same editorial
-  // component rather than introducing a separate layout for each room.
-  const roomSections = useMemo(() => {
-    const sections = Array.isArray(item?.sections) ? item.sections : [];
-    const paletteIndex = sections.findIndex((section) => section?.kind === "palette_link");
-    if (paletteIndex < 0) return [];
-    return sections.filter((section, index) =>
-      index > paletteIndex && section?.kind === "image_text" &&
-      Number(section?.asset_id) > 0 &&
-      !/^(the\s+)?inspiration$/i.test(String(section.heading || "").trim())
-    );
-  }, [item]);
-
-  // The editor's ordinary text section supplies the author's closing reflection.
-  const finalThoughts = useMemo(() => {
-    const sections = Array.isArray(item?.sections) ? item.sections : [];
-    return sections.find((section) =>
-      section?.kind === "text" &&
-      /^final\s+thoughts$/i.test(String(section?.heading || "").trim())
-    ) || null;
-  }, [item]);
+  const sections = useMemo(() => (Array.isArray(item?.sections) ? item.sections : []), [item]);
+  const photographs = sections.filter((section) => isImage(section) && Number(section.asset_id) > 0);
+  const inspiration = photographs.find(isArtworkSource) || photographs.find(isInspirationHeading);
+  const hasArtworkStructure = Boolean(inspiration && sections.some((section) =>
+    section?.kind === "palette_link" && Number(section.palette_id) > 0
+  ));
+  const opening = sections[0];
+  // Combine the introduction with the painting only when they are adjacent.
+  const introduction = hasArtworkStructure && sections[1] === inspiration &&
+    opening?.kind === "text" && !String(opening.heading || "").trim()
+    ? String(opening.body || "").trim()
+    : "";
+  const roomSections = hasArtworkStructure
+    ? photographs.filter((section) => section !== inspiration && !isArtworkSource(section))
+    : [];
+  const finalThoughts = hasArtworkStructure ? sections.find((section) =>
+    section?.kind === "text" && /^final\s+thoughts$/i.test(String(section.heading || "").trim())
+  ) : null;
 
   // Default editorial assembly: preserve saved order regardless of legacy article type.
   // A headed image/text section followed by an unheaded one forms a comparison.
   const editorialBlocks = useMemo(() => {
-    const sections = Array.isArray(item?.sections) ? item.sections : [];
     const blocks = [];
+    let roomCount = 0;
     for (let i = 0; i < sections.length; i++) {
       const section = sections[i];
       if (!section) continue;
       const next = sections[i + 1];
-      const paired = section.kind === "image_text" &&
+      const paired = !hasArtworkStructure && section.kind === "image_text" &&
         String(section.heading ?? "").trim() &&
         Number(section.asset_id) > 0 &&
         next?.kind === "image_text" &&
         !String(next.heading ?? "").trim() &&
         Number(next.asset_id) > 0;
       if (paired) {
-        blocks.push({ kind: "comparison", first: section, second: next, key: section.id ?? i });
+        blocks.push({ kind: "comparison", first: section, second: next, key: section.id ?? `unsaved-${i}` });
         i++;
       } else {
-        blocks.push({ kind: section.kind, section, key: section.id ?? i });
+        const room = hasArtworkStructure && isImage(section) && Number(section.asset_id) > 0 &&
+          section !== inspiration && !isArtworkSource(section);
+        blocks.push({ kind: section.kind, section, key: section.id ?? `unsaved-${i}`, roomIndex: room ? roomCount++ : -1 });
       }
     }
     return blocks;
-  }, [item]);
-  const hasArtworkStructure = Boolean(inspiration && paletteSection);
+  }, [sections, inspiration, hasArtworkStructure]);
 
   return (
     <ArticleContainer>
-      {loading ? (
-        <p className="cf-article-status" role="status">Loading article…</p>
-      ) : error ? (
-        <p className="cf-article-status" role="alert">{error}</p>
-      ) : !item?.article ? (
-        <p className="cf-article-status">Article not found.</p>
-      ) : (
-        <>
-          {item.article.status === "published" && !adminPreview && <ANATrack key={item.article.id} resource={{ resource_type: "article", resource_id: Number(item.article.id) }} />}
-          <ArticleHero
-            title={item.article.title}
-            kicker={item.article.kicker}
-            dek={item.article.dek}
-            room={hero.room}
-            painting={hero.painting}
-            insetPositions={hero.positions}
-          >
-            <CTASection ctas={playlistCtas} onCtaClick={handleCta} layout="inline" className="cf-article-ctas cf-article-ctas--hero" />
-          </ArticleHero>
-          {!hasArtworkStructure ? (
-            <>
-              {editorialBlocks.map((block, index) => {
-                if (block.kind === "comparison") {
-                  return <ArticleComparison key={block.key} before={block.first} after={block.second} />;
-                }
-                if (block.kind === "image_text" || block.kind === "image") {
-                  return block.kind === "image"
-                    ? <ArticleImage
-                        key={block.key}
-                        section={block.section}
-                        align={editorialBlocks.slice(0, index).filter((previous) => previous.kind === "image").length % 2 === 0 ? "right" : "left"}
-                      />
-                    : <ArticleImageText
-                        key={block.key}
-                        section={block.section}
-                        floatSide={editorialBlocks.slice(0, index).filter((previous) => previous.kind === "image_text").length % 2 === 0 ? "right" : "left"}
-                      />;
-                }
-                if (block.kind === "text") {
-                  return <ArticleText key={block.key} section={block.section} concluding={index === editorialBlocks.length - 1} publishedAt={index === 0 ? item.article.published_at : undefined} />;
-                }
-                if (block.kind === "palette_link") return <ArticlePalette key={block.key} section={block.section} />;
-                // Unknown section kinds retain their content in admin preview.
-                return adminPreview ? <ArticleText key={block.key}
-                  section={{ heading: block.section?.heading || `Unsupported section: ${block.kind}`, body: block.section?.body || "" }} /> : null;
-              })}
-            </>
-          ) : (
-            <>
-          {(introduction || inspiration) ? <ArticleInspiration introduction={introduction} section={inspiration} publishedAt={item.article.published_at} /> : null}
-          {paletteSection ? <ArticlePalette section={paletteSection} /> : null}
-          {roomSections.length > 0 ? (
-            <>
-              <header className="cf-article-room-collection">
-                <h2 className="cf-article-room-collection__heading">
-                  One Palette, {roomSections.length === 1 ? "One Interpretation" : `${roomSections.length} Interpretations`}
-                </h2>
-                <p className="cf-article-room-collection__dek">
-                  The same colors take on different personalities depending on their proportions, placement, and which one commands attention.
-                </p>
-              </header>
-              {roomSections.map((section, index) => (
-                <ArticleRoomStudy
-                  key={section.id ?? `${section.asset_id}-${index}`}
-                  section={section}
-                  reverse={index % 2 === 1}
-                />
-              ))}
-            </>
-          ) : null}
-          {finalThoughts ? <ArticleFinalThoughts section={finalThoughts} adminPreview={adminPreview} /> : null}
-            </>
-          )}
-          {ctas.length > 0 ? (
-            <footer className="cf-article-closing">
-              <CTASection ctas={ctas} onCtaClick={handleCta} layout="inline" className="cf-article-ctas cf-article-ctas--closing" />
-            </footer>
-          ) : null}
-        </>
-      )}
+      {item.article.status === "published" && !adminPreview && <ANATrack key={item.article.id} resource={{ resource_type: "article", resource_id: Number(item.article.id) }} />}
+      <ArticleHero
+        title={item.article.title}
+        kicker={item.article.kicker}
+        dek={item.article.dek}
+        room={hero.room}
+        painting={hero.painting}
+        insetPositions={hero.positions}
+      >
+        <CTASection ctas={playlistCtas} onCtaClick={handleCta} layout="inline" className="cf-article-ctas cf-article-ctas--hero" />
+      </ArticleHero>
+      {editorialBlocks.map(({ kind, key, section, first, second, roomIndex }, index) => {
+        if (introduction && index === 0) return null;
+        if (hasArtworkStructure && section === inspiration) {
+          return <ArticleInspiration key={key} introduction={introduction} section={section}
+            publishedAt={introduction || index === 0 ? item.article.published_at : undefined} />;
+        }
+        if (roomIndex >= 0) {
+          return (
+            <Fragment key={key}>
+              {roomIndex === 0 && (
+                <header className="cf-article-room-collection">
+                  <h2 className="cf-article-room-collection__heading">
+                    One Palette, {roomSections.length === 1 ? "One Interpretation" : `${roomSections.length} Interpretations`}
+                  </h2>
+                  <p className="cf-article-room-collection__dek">
+                    The same colors take on different personalities depending on their proportions, placement, and which one commands attention.
+                  </p>
+                </header>
+              )}
+              <ArticleRoomStudy section={section} reverse={roomIndex % 2 === 1} />
+            </Fragment>
+          );
+        }
+        if (section && section === finalThoughts) {
+          return <ArticleFinalThoughts key={key} section={section} adminPreview={adminPreview} />;
+        }
+        if (kind === "comparison") return <ArticleComparison key={key} before={first} after={second} />;
+        if (kind === "image" || kind === "image_text") {
+          const side = editorialBlocks.slice(0, index).filter((previous) => previous.kind === kind).length % 2 === 0 ? "right" : "left";
+          return kind === "image"
+            ? <ArticleImage key={key} section={section} align={side} />
+            : <ArticleImageText key={key} section={section} floatSide={side} />;
+        }
+        if (kind === "text" || kind === "header" || kind === "list") {
+          return <ArticleText key={key} section={section} concluding={index === editorialBlocks.length - 1}
+            publishedAt={index === 0 ? item.article.published_at : undefined} />;
+        }
+        if (kind === "palette_link") return <ArticlePalette key={key} section={section} />;
+        // Keep unsupported sections inspectable in the authenticated preview.
+        return adminPreview ? <ArticleText key={key}
+          section={{ heading: section?.heading || `Unsupported section: ${kind}`, body: section?.body || "" }} /> : null;
+      })}
+      {ctas.length > 0 ? (
+        <footer className="cf-article-closing">
+          <CTASection ctas={ctas} onCtaClick={handleCta} layout="inline" className="cf-article-ctas cf-article-ctas--closing" />
+        </footer>
+      ) : null}
     </ArticleContainer>
   );
 }

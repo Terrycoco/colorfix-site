@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { API_FOLDER } from "@helpers/config";
+import { withSourceParam } from "@helpers/sourceParam";
 import colorfixLogoUrl from "../../assets/brand/colorfix_lightbg.png";
 import "./landing-page.css";
 
@@ -48,11 +49,11 @@ export default function LandingPage() {
   useEffect(() => {
     if (!page) return;
     if (page.page_type === "redirect" && page.redirect_url) {
-      window.location.replace(withSrc(page.redirect_url, src));
+      window.location.replace(src ? withSourceParam(page.redirect_url, src) : page.redirect_url);
       return;
     }
     if (page.page_type === "playlist" && page.player_path) {
-      window.location.replace(page.player_path);
+      window.location.replace(src ? withSourceParam(page.player_path, src) : page.player_path);
     }
   }, [page, src]);
 
@@ -95,21 +96,4 @@ export default function LandingPage() {
       </article>
     </main>
   );
-}
-
-function withSrc(url, src) {
-  const cleanSrc = String(src || "").trim();
-  if (!cleanSrc) return url;
-  try {
-    const parsed = new URL(url, window.location.origin);
-    if (!parsed.searchParams.has("src")) {
-      parsed.searchParams.set("src", cleanSrc);
-    }
-    if (url.startsWith("/")) {
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-    }
-    return parsed.toString();
-  } catch {
-    return url;
-  }
 }

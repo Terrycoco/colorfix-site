@@ -1191,6 +1191,7 @@ final class DispatchManager implements PubComManagerContract
                     $asset
                 );
 
+            (new DispatchDestinationGuard($this->pdo))->check($package);
 
             $shipper =
                 $this->shipperForAsset(
@@ -1912,7 +1913,7 @@ final class DispatchManager implements PubComManagerContract
         try {
             $report = new ErrorReport(
                 department: 'PUB',
-                message: $auth ? 'Publishing account needs reconnection.' : 'Publishing failed unexpectedly.',
+                message: $message,
                 fallbackCfErrNum: $number,
                 component: 'DISPATCH',
                 operation: 'shipOne',
@@ -2075,6 +2076,7 @@ final class DispatchManager implements PubComManagerContract
                 'reconnect pinterest',
                 'youtube is not connected',
                 'pinterest is not connected',
+                'pinterest access token is expired',
             ]
             as $needle
         ) {

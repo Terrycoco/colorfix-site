@@ -14,11 +14,15 @@ final class AdminHttp
         exit;
     }
 
-    public static function requireSameOrigin(): void
+    public static function requireSameOrigin(bool $allowOAuthNavigation = false): void
     {
         $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
         $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-        if (($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site') {
+        $oauthNavigation = $allowOAuthNavigation
+            && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+            && ($_SERVER['HTTP_SEC_FETCH_MODE'] ?? '') === 'navigate'
+            && ($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '') === 'document';
+        if (($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site' && !$oauthNavigation) {
             self::respond(['ok' => false, 'error' => 'Cross-site request refused.'], 403);
         }
         if ($origin !== null) {

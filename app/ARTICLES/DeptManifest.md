@@ -1,6 +1,12 @@
-UPDATED: 2026-11-26 11:44:37 PST
+UPDATED: 2026-12-03 12:34:04 PST
 
 # ARTICLES — Department Manifest
+
+## Supplemental AI editorial refinement
+
+The Article Editor's AI export mode is independent of MARK. Full exports the existing artwork brief. Gaps Only packages the saved article and its linked playlist in playlist order, including images, Photo Library captions and design notes. The editable supplemental instructions are in `AI/Instructions/ArtworkGapsOnly.md`.
+
+The supplement identifies new room photos by Photo Library ID and supplies precise collection-count corrections. Import validates the article and playlist revisions, retains every existing section and media reference in its original relative order, and allows one new image-and-text section per missing room. The editor can preview the combined draft and refine the new commentary before Save. A successful Save preserves the article identity, aliases and publication status.
 
 ## Ownership and scope
 
@@ -24,7 +30,7 @@ Autoloading uses the existing `App\` root mapping in `api/autoload.php`. No new 
 - Publication state is changed only by ArticlePublicationService (see shared publication workflow below). Ordinary saves preserve it. Public get allows unpublished content only for a verified SYSTEM admin session. Raw repository/service getters are not authorization gates.
 - Delete rejects missing or published articles with `InvalidArgumentException`. Repository deletion issues the existing article-row DELETE and relies on existing database relationships for dependent records; it does not delete photo files.
 - Listing supports type/status, title-or-slug search, tag IDs/slugs, limit and offset. Tag matches use OR; order is published-at then created-at descending. Featured selection reads only published articles, optionally by type; it falls back to the latest published record. Setting featured clears the flag on other articles globally.
-- Save accepts tag IDs or slug/name objects. It upserts supplied tag definitions and replaces article tag assignments. Section synchronization normalizes supplied numeric order to contiguous indexes, preserves input order for ties, updates/creates sections, and removes omitted existing sections. Only this section-sync phase is transactional; the whole save is not atomic.
+- Save accepts tag IDs or slug/name objects. It upserts supplied tag definitions and replaces article tag assignments. Section synchronization normalizes supplied numeric order to contiguous indexes, preserves input order for ties, updates/creates sections, and removes omitted existing sections. Article fields, REX registration, tags and sections save in one transaction, joining the source-playlist coordinator's transaction when present.
 - Existing section kinds include text, image, image_text, header, list, embed, cta and palette_link. Heading level, body, photo reference and palette reference fields retain existing handling; photo captions are PHOTOS-owned read-time metadata, not article section fields. No new section validation or HTML policy is introduced.
 - Duplication remains an admin-frontend operation using get and save; there is no clone API. Its existing payload semantics, including section IDs, are unchanged.
 
@@ -95,7 +101,7 @@ Public-list review: `/api/v2/articles/list.php` is a bootstrap-only public doorb
 
 ## Permanent public article URLs via REX (2026-11-23)
 
-ARTICLES owns article IDs, content, preferred slug, and publication state. REX owns the permanent `articles/{slug}` alias namespace, unique registration, and alias-to-reservation resolution. `ArticlePublicationService::publish()` obtains or reuses the article REX reservation and alias inside its existing transaction before publishing. `ArticleService::saveArticle()` ensures a new alias for edits to an already published slug while retaining every previous alias. Duplicate slug conflicts abort the edit/publish, and ARTICLE data remains unchanged. REX registration returns `/articles/{slug}`. `articles.slug` remains the preferred canonical designation, not a second alias registry.
+ARTICLES owns article IDs, content, preferred slug, and publication state. REX owns the permanent `articles/{slug}` alias namespace, unique registration, and alias-to-reservation resolution. Ordinary Save and explicit AI editorial Save ensure the REX reservation and current alias even for drafts. Saving a new slug preserves the existing token and aliases. Duplicate aliases abort the save transaction. MARK can look up the first registered alias before publication. Publication reuses the same permanent URL and makes the draft accessible. The current `articles.slug` still determines the public page's canonical URL.
 
 `ArticlePageEndpoint` serves both `/articles/{id}` (legacy compatibility) and REX-resolved `/articles/{slug}` using `PublicArticleService` and the existing React renderer; it never resolves aliases through ARTICLES-owned slug SQL. `/api/v2/articles/alias.php` is a read-only public bridge for client-side React transitions: `GET slug` → `{ok:true,article_id}` only for published articles. `ArticlePage` resolves aliases through that endpoint before calling the existing ID-based get API. `ArticleHtmlService` supplies the preferred readable canonical and OG URL. REX's sitemap uses readable URLs for registered published articles; unregistered legacy articles retain numeric sitemap URLs until migrated. Existing published articles require the one-time `register_existing_article_aliases.sql` backfill. Numeric URLs, previews, and direct get API remain functional. Unpublished article aliases do not disclose drafts. No new RX/Article renderer.
 
@@ -120,3 +126,22 @@ The route doorbell must follow the actual installed article admin route bootstra
 ## Optional source playlist in Article Editor
 
 Admin GET `/api/v2/admin/articles/source-playlist.php?article_id=...` returns `{ok:true,article_id,playlist_id}` with nullable playlist ID; 404 missing article, 409 conflicting multiple links. Admin POST `save.php` accepts optional `source_playlist_id` (positive playlist ID or explicit null). If absent, the current association remains unchanged. The ARTICLES coordinator `Services\ArticlePlaylistSaveService` saves article editorial fields and requests the PLAYLISTS owner to assign/change/clear the association in one transaction. A missing/null link is valid and does not delete the article. Conflict with another article is HTTP 409. Changing a link does not regenerate copy, and draft regeneration remains a separately confirmed operation.
+
+## AI editorial import for artwork drafts (2026-12-03)
+
+The SYSTEM-guarded artwork ZIP export supplies `article.json`, source materials and the ARTICLES prompt in `AI/Instructions/Artwork.md`. New exports include an `editorial_revision` fingerprint. Older exports keep working without that field. The sections array is authoritative for reading order. A revised document may retain, reorder, rewrite or remove text, heading or list sections and add new ones without IDs. The service validates heading levels and editorial field lengths, normalizes consecutive sort orders, and uses the existing section insert to allocate new IDs.
+
+`POST /api/v2/admin/articles/ai-import.php` accepts `{action,article_id,document,revision?}`. `preview` validates the complete document against the current saved draft and returns the proposed fields, sections, revision and change counts, with no write. The editor loads that proposal for review. `save` requires the preview revision, locks the article, checks the current draft again, and commits editorial fields and section changes in one transaction. Concurrent changes invalidate the revision. Publication requires its own explicit action after saving.
+
+Every existing photo, palette, embed or CTA section keeps its database ID and references. Embed and CTA bodies stay intact. Media sections can move without changing the underlying records. The import writes title, dek, meta description and article sections only. Article ID, slug, heroes, tags, playlist association, REX identity and aliases remain intact. Photo captions still come from PHOTOS. The artwork preview renders the saved order, including introductory, transitional and concluding copy, with the saved heading levels.
+
+## Working article preview (2026-12-03)
+
+The Article Editor opens **Preview** over its current working form. The editor stays mounted and retains its editable state when the preview closes. It submits ordered sections, including new sections without database IDs, along with the working hero, article details, CTA configuration and source playlist choice to the SYSTEM-guarded `POST /api/v2/admin/articles/preview.php`. An unsaved caption edit can appear in the working preview while the public renderer continues using PHOTOS captions.
+
+`PublicArticleService::preview()` uses the same read-only photo, swatch and CTA assembly as the saved article API. The preview and public route share `ArticleContent` for layout, section order and heading levels. Working previews leave article rows, section IDs, associations and publication state untouched. Returning to the editor, editing or importing another revision, and opening Preview again builds a fresh preview from the working form.
+
+
+### MARK search metadata
+
+`Services/ArticleSeoService::apply(articleId, seoTitle, description)` is the ARTICLES entry point used by PUB for approved MARK Google recommendations. The caller supplies the existing article ID and nonempty metadata. ARTICLES locks the article, updates `seo_title` and `meta_description` together, and returns the article ID, current status and whether values changed. It preserves the editorial title, article sections, playlist association, REX registration, aliases and publication state. The public HTML head prefers `seo_title` and falls back to the editorial title. Apply migration `2026_12_05_001_mark_pub_handoff.sql` for the SEO and PUB identity columns.

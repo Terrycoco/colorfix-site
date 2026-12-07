@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Copy, MessageSquare, Play, QrCode, Search, Share2, X } from 'lucide-react';
-import { openSmsComposer } from '../services/podShare';
+import { ArrowLeft, Search, X } from 'lucide-react';
+import LinkShareActions from './LinkShareActions';
 import { ensurePlaylistRex, listRexPlaylists } from '../services/playlistsApi';
 import SASSignIn from './SASSignIn';
 
@@ -9,8 +9,6 @@ export default function Playlists() {
   const [items, setItems] = useState([]);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
-  const [showQr, setShowQr] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
@@ -18,12 +16,6 @@ export default function Playlists() {
   const [preparing, setPreparing] = useState(false);
   const selectionRequest = useRef(null);
   useEffect(() => () => selectionRequest.current?.abort(), []);
-  useEffect(() => {
-    if (!copied) return;
-    const timeout = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timeout);
-  }, [copied]);
-
   useEffect(() => {
     if (authRequired) return;
     const controller = new AbortController();
@@ -55,7 +47,7 @@ export default function Playlists() {
     try {
       const url = await ensurePlaylistRex(playlist.playlist_id, experience.experience_key, controller.signal);
       if (!controller.signal.aborted) {
-        setSelected({ playlist, experience, url }); setShowQr(false); setCopied(false);
+        setSelected({ playlist, experience, url });
       }
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -66,17 +58,6 @@ export default function Playlists() {
       if (!controller.signal.aborted) setPreparing(false);
     }
   };
-  const url = selected?.url || '';
-  const qrUrl = url ? `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(url)}` : '';
-  async function copy() {
-    try { await navigator.clipboard.writeText(url); setCopied(true); setError(''); }
-    catch { setError('Copy failed. Select the URL below to copy manually.'); }
-  }
-  async function share() {
-    if (!navigator.share) { setError('Sharing unavailable here. Use Text or Copy Link.'); return; }
-    try { await navigator.share({ title: selected.playlist.title, url }); setError(''); }
-    catch (err) { if (err?.name !== 'AbortError') setError('Could not open share sheet.'); }
-  }
   const label = e => e.experience_key || e.label || 'Playlist';
 
   if (authRequired) return <main className="sas-content">
@@ -90,19 +71,7 @@ export default function Playlists() {
     <h1>{selected ? selected.playlist.title : 'Playlists'}</h1>
     {selected ? <>
       <p className="sas-share-summary">Experience: <strong>{label(selected.experience)}</strong></p>
-      <div className="sas-share-options">
-        <button type="button" disabled={!url} onClick={() => openSmsComposer(url)}><MessageSquare/><strong>Text</strong><small>Open SMS</small></button>
-        <button type="button" disabled={!url} onClick={() => setShowQr(v => !v)}><QrCode/><strong>QR Code</strong><small>Show to scan</small></button>
-        <button type="button" disabled={!url} onClick={share}><Share2/><strong>Share</strong><small>AirDrop & more</small></button>
-        <button type="button" disabled={!url} onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}><Play/><strong>Quick Play</strong><small>Open playlist now</small></button>
-      </div>
-      {showQr && <div className="sas-share-qr"><img src={qrUrl} alt="Playlist QR code"/><p>Have the recipient scan this code.</p></div>}
-      <label className="sas-share-url-label" htmlFor="sas-playlist-url">Share URL</label>
-      <div className="sas-playlist-url-control">
-        <button type="button" disabled={!url} onClick={copy}><Copy size={18}/><span>{copied ? 'Copied!' : 'Copy Link'}</span></button>
-        <input id="sas-playlist-url" type="text" readOnly value={url} title={url} onFocus={e => e.target.select()}/>
-      </div>
-      <span className="sas-playlist-copy-status" role="status">{copied ? 'Link copied to clipboard.' : ''}</span>
+      <LinkShareActions kind="playlist" title={selected.playlist.title} url={selected.url}/>
     </> : <>
       <div className="sas-search"><Search size={20}/><input type="search" value={query} placeholder="Find a playlist" aria-label="Find a playlist" onChange={e => setQuery(e.target.value)}/>{query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={20}/></button>}</div>
       {loading && <p className="sas-photo-status">Loading playlists…</p>}

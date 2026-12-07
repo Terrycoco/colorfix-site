@@ -14,6 +14,7 @@ import {
 
 export default function PubAssetCopyEditor({
   asset,
+  production,
   ingredientBindings = [],
   saving = false,
   recreating = false,
@@ -36,6 +37,8 @@ export default function PubAssetCopyEditor({
     description,
     setDescription,
   ] = useState("");
+  const [swatches, setSwatches] = useState([]);
+  useEffect(() => setSwatches(production?.swatches || []), [production]);
 
   const [
     successMessage,
@@ -148,7 +151,12 @@ export default function PubAssetCopyEditor({
 
       description:
         description,
+      ...(swatchesChanged() ? { palette_hexes: swatches.filter(Boolean) } : {}),
     };
+  }
+
+  function swatchesChanged() {
+    return swatches.filter(Boolean).join(',') !== (production?.swatches || []).join(',');
   }
 
 
@@ -178,6 +186,7 @@ export default function PubAssetCopyEditor({
 
 
   function saveRequiresRedo() {
+    if (swatchesChanged()) return true;
     const changed =
       new Set(
         changedMetadataFields()
@@ -474,6 +483,22 @@ export default function PubAssetCopyEditor({
         </AdminEditorPane>
 
         <AdminEditorPane kind="fields">
+          {production?.swatch_options?.length > 0 && [0, 1, 2, 3].map(index => (
+            <AdminField key={index} label={`Palette swatch ${index + 1}`}>
+              <select className="admin-field__control" value={swatches[index] || ""} disabled={editorLocked}
+                onChange={event => setSwatches(current => {
+                  const next = [...current];
+                  next[index] = event.target.value;
+                  return next;
+                })}>
+                <option value="">None</option>
+                {production.swatch_options.map(hex => (
+                  <option key={hex} value={hex} style={{ backgroundColor: `#${hex}` }}
+                    disabled={swatches.some((value, slot) => value === hex && slot !== index)}>#{hex}</option>
+                ))}
+              </select>
+            </AdminField>
+          ))}
           <AdminField label="Title">
             <input
               className="admin-field__control admin-field__control--full"

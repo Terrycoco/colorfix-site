@@ -10,7 +10,7 @@ mkdir($root.'/photos',0755,true);
 $root=realpath($root);
 $pdo=new PDO('sqlite:'.$root.'/fixture.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
 $pdo->exec('CREATE TABLE photo_library (photo_library_id INTEGER PRIMARY KEY,rel_path TEXT,updated_at TEXT,show_in_gallery INTEGER DEFAULT 1,client_id INTEGER,is_inactive INTEGER DEFAULT 0,is_retired INTEGER DEFAULT 0,photo_permission_status TEXT)');
-$pdo->exec('CREATE TABLE photo_crops (photo_crop_id INTEGER PRIMARY KEY,photo_library_id INTEGER,crop_type TEXT,crop_x REAL,crop_y REAL,crop_width REAL,crop_height REAL,created_at TEXT,updated_at TEXT)');
+$pdo->exec('CREATE TABLE photo_crops (photo_crop_id INTEGER PRIMARY KEY,photo_library_id INTEGER,crop_type TEXT,crop_x REAL,crop_y REAL,crop_width REAL,crop_height REAL,created_at TEXT,updated_at TEXT,use_for_playlist INTEGER NULL,UNIQUE (photo_library_id,use_for_playlist))');
 $checks=0;
 $expect=function(bool $value,string $message) use (&$checks) { if (!$value) throw new RuntimeException($message); $checks++; };
 $keep=in_array('--fixture',$argv,true);
@@ -27,7 +27,8 @@ try {
     $hash=hash_file('sha256',$root.'/photos/original.png');
     $insert=$pdo->prepare("INSERT INTO photo_library (photo_library_id,rel_path,updated_at) VALUES (?,?,'2026-11-12')");
     for($i=1;$i<=160;$i++) $insert->execute([$i,'/photos/original.png']);
-    $pdo->exec("INSERT INTO photo_crops VALUES (1,1,'swatch',0,0,1,0.533333,NULL,NULL)");
+    $pdo->exec("INSERT INTO photo_crops VALUES (1,1,'swatch',0,0,1,0.533333,NULL,NULL,NULL)");
+    $pdo->exec("UPDATE photo_crops SET use_for_playlist=1 WHERE photo_library_id=1 AND crop_type='swatch'");
     $service=new PhotoThumbnailService($pdo);
     $crop=$service->get(1,520,88,$root);
     $expect(array_slice(getimagesize($crop['path']),0,2)===[520,416],'Exact gallery crop dimensions');

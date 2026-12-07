@@ -389,7 +389,8 @@ final class PaletteCreator implements PubComWorkerContract
                 0,
                 self::TITLE_HEIGHT,
                 PinterestCreatorTools::WIDTH,
-                $photoHeight
+                $photoHeight,
+                $ingredients['source']['saved_crop'] ?? null
             );
 
         $this->drawPaletteBand(

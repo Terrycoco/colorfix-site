@@ -81,5 +81,10 @@ final class ANAReportService
         return $this->reports->listEventsForResource($resourceType, $resourceId, $eventKey, $sourceLabel, $targetUrl);
     }
 
+    public function listClickpath(int $eventId): array
+    {
+        return $this->reports->listClickpath($eventId);
+    }
+
     public function deleteEventById(int $id): bool { return $this->reports->deleteEventById($id); }
 }

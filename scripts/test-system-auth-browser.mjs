@@ -45,7 +45,7 @@ try {
   let authenticated = false;
   let sessionStatus = 200;
   let sessionDelay = 0;
-  let rememberSubmitted = false;
+  let submittedSessionMode;
   const user = { id: 1, email: 'admin@example.test', is_admin: true };
   await context.addInitScript(() => {
     localStorage.setItem('isTerry', 'true');
@@ -63,7 +63,7 @@ try {
     }
     if (url.pathname.endsWith('/login.php')) {
       const input = new URLSearchParams(route.request().postData());
-      rememberSubmitted = input.get('remember') === 'true';
+      submittedSessionMode = input.get('session_mode');
       authenticated = true;
       return route.fulfill({ json: { success: true, user } });
     }
@@ -92,11 +92,11 @@ try {
   assert.equal(await page.getByLabel('Password:', { exact: true }).inputValue(), 'browser-test-password');
   await page.getByRole('button', { name: 'Hide password', exact: true }).click();
   assert.equal(await page.getByLabel('Password:', { exact: true }).getAttribute('type'), 'password');
-  await page.getByLabel('Remember this personal device for 30 days').check();
+  assert(await page.getByLabel('Keep me signed in on this browser').isChecked());
   await page.getByRole('button', { name: 'Log In', exact: true }).click();
   await page.getByRole('heading', { name: 'Verified admin' }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/admin/');
-  assert(rememberSubmitted);
+  assert.equal(submittedSessionMode, 'device');
   assert(!page.url().includes('device_token'));
   sessionStatus = 503;
   const temporaryFailure = page.waitForResponse(response => response.url().includes('/session.php') && response.status() === 503);
@@ -116,7 +116,13 @@ try {
   authenticated = false;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.getByRole('heading', { name: 'Login', exact: true }).waitFor();
-  console.log('PASS browser: password eye control, automatic remembered-login redirect without login flash, transient failures preserve admin, authoritative revocation clears access');
+  await page.getByLabel('Email:', { exact: true }).fill(user.email);
+  await page.getByLabel('Password:', { exact: true }).fill('browser-test-password');
+  await page.getByLabel('Keep me signed in on this browser').uncheck();
+  await page.getByRole('button', { name: 'Log In', exact: true }).click();
+  await page.getByRole('heading', { name: 'Verified admin' }).waitFor();
+  assert.equal(submittedSessionMode, 'browser');
+  console.log('PASS browser: persistent login defaults, opt-out, password eye control, automatic redirect, transient failures, and revocation');
 } finally {
   await browser?.close();
   await server.close();

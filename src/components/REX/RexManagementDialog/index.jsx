@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import ModalDialog from "@components/ModalDialog";
 import { API_FOLDER } from "@helpers/config";
+import { sharePageUrl } from "@helpers/sourceParam";
 import "./RexManagementDialog.css";
 import "../FetchRexButton/FetchRexButton.css";
 
@@ -52,14 +53,14 @@ function absoluteRexUrl(url) {
   }
 }
 
-async function copyText(value) {
+async function copyText(value, source = "share") {
   const text = String(value || "").trim();
 
   if (!text || !navigator.clipboard?.writeText) {
     return;
   }
 
-  await navigator.clipboard.writeText(text);
+  await navigator.clipboard.writeText(sharePageUrl(text, source));
 }
 
 export default function RexManagementDialog({
@@ -309,7 +310,7 @@ export default function RexManagementDialog({
 
                         <button
                           type="button"
-                          onClick={() => void copyText(rexUrl)}
+                          onClick={() => void copyText(rexUrl, key === "client" ? "client" : "share")}
                         >
                           Copy URL
                         </button>
@@ -387,7 +388,7 @@ export default function RexManagementDialog({
 
                         <button
                           type="button"
-                          onClick={() => void copyText(publicUrl)}
+                          onClick={() => void copyText(publicUrl, item.experience_key === "client" ? "client" : "share")}
                         >
                           Copy URL
                         </button>

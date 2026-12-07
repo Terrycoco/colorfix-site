@@ -11,7 +11,7 @@ final class AdminSession
     public const STANDARD_TTL = 8 * 60 * 60;
     public const REMEMBER_TTL = 30 * 24 * 60 * 60;
     // Browsers bound persistent cookies; renew this transport lifetime on use.
-    // The server-side SAS device identity has no time-based expiration.
+    // The server-side remembered device identity has no time-based expiration.
     public const DEVICE_COOKIE_TTL = 400 * 24 * 60 * 60;
 
     public function __construct()
@@ -37,7 +37,7 @@ final class AdminSession
         ini_set('session.use_cookies', '0');
         ini_set('session.gc_maxlifetime', (string) self::REMEMBER_TTL);
         // Native GC cannot distinguish an ordinary session from a non-expiring
-        // SAS device. This private store enforces ordinary expiry in identity().
+        // remembered device. This private store enforces ordinary expiry in identity().
         ini_set('session.gc_probability', '0');
         $incoming = $_COOKIE[self::COOKIE] ?? '';
         if (is_string($incoming) && preg_match('/^[a-zA-Z0-9,-]{22,256}$/D', $incoming)) {

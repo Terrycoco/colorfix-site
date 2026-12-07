@@ -25,7 +25,7 @@ final class RexPublicUrlService
     /**
      * Returns an existing stable URL, or null if no matching reservation exists.
      *
-     * ARTICLE: prefers its registered /articles/... alias over the /t/ token.
+     * ARTICLE: prefers its first registered /articles/... alias over the /t/ token.
      * PLAYLIST: defaults to the Public experience (never a Client/Concept link).
      * OTHER: requires an experience if several distinct active identities exist.
      *
@@ -65,12 +65,8 @@ final class RexPublicUrlService
         $selected = $matches[0];
 
         if ($resourceType === 'article') {
-            $aliases = $this->reservations->listAliases($selected->id);
-            foreach ($aliases as $alias) {
-                if (preg_match('~^articles/[a-z0-9]+(?:-[a-z0-9]+)*$~D', $alias->alias)) {
-                    return self::ORIGIN . '/' . $alias->alias;
-                }
-            }
+            $alias = RexArticleAliases::permanentAlias($this->reservations->listAliases($selected->id));
+            if ($alias !== null) return self::ORIGIN . '/' . $alias;
         }
 
         return self::ORIGIN . '/t/' . rawurlencode($selected->token);

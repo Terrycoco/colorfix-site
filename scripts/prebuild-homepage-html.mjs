@@ -1,4 +1,5 @@
 import { resolveBrowsePlaylistsMarketingUrl } from "../src/helpers/routingHelper.js";
+import { orderHomeTiles, parseHomeTileOrder } from "../src/helpers/homeTileOrder.js";
 import fs from "node:fs";
 
 import path from "node:path";
@@ -277,17 +278,18 @@ function renderStaticHome(payload) {
 
   const buildContent = normalizeBuildContent(payload, "public_home");
 
+  const order = parseHomeTileOrder(buildContent.tile_order);
+  const inserts = payload.inserts || [];
   const items = mergeWithInserts(payload.results || [], [
+    ...inserts,
+    ...(payload.frontPageRailItem && !order.length ? [payload.frontPageRailItem] : []),
+  ]).filter((item) => !isLoginButton(item));
+  const cards = orderHomeTiles(items, order).map(renderItem).filter(Boolean);
+  if (order.length && payload.frontPageRailItem) {
+    cards.splice(3, 0, renderItem(payload.frontPageRailItem));
+  }
 
-    ...(payload.inserts || []),
 
-    payload.frontPageRailItem,
-
-  ].filter(Boolean)).filter((item) => !isLoginButton(item));
-
-
-
-  const cards = items.map(renderItem).filter(Boolean).join("\n");
 
   const footer = renderStaticFooter(buildContent);
 
@@ -297,7 +299,7 @@ function renderStaticHome(payload) {
 
       <main class="cf-static-home__grid">
 
-        ${cards}
+        ${cards.join("\n")}
 
       </main>
 

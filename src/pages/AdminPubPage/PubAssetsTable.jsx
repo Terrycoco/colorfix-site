@@ -690,6 +690,8 @@ export default function PubAssetsTable({
                 description:
                   changes
                     .description,
+                palette_hexes: changes.palette_hexes,
+                thumbnail_override: changes.thumbnail_override,
                 ...(
                   changes
                     .ingredient_changes &&
@@ -742,7 +744,7 @@ export default function PubAssetsTable({
                 : asset
           )
       );
-      return true;
+      return changes.thumbnail_override ? updatedAsset : true;
     } catch (err) {
       setError(
         err?.message ||
@@ -1674,6 +1676,7 @@ async function recreateAsset(
                 Number(editorAsset?.pub_asset_id || 0);
               const sharedProps = {
                 asset: editorAsset,
+                production: data?.production,
                 ingredientBindings,
                 saving: savingCopy,
                 recreating,

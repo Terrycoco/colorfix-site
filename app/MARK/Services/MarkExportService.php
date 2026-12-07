@@ -7,9 +7,11 @@ use App\MARK\Repos\PdoMarkPromptRepository;
 use App\MARK\Repos\PdoMarkAudienceRepository;
 use App\MARK\Repos\PdoMarkBeliefRepository;
 use App\MARK\Repos\PdoMarkMatrixRepository;
+use App\MARK\Repos\PdoMarkAnalysisRepository;
 use App\PHOTOS\Services\PhotoReplacementService;
 use App\REX\Services\RexPublicUrlService;
 use PDO;
+use InvalidArgumentException;
 
 /** Coordinates prompt + source snapshot + image packaging; no cross-department SQL. */
 final class MarkExportService
@@ -19,7 +21,8 @@ final class MarkExportService
         private MarkSourceCollector $sources,
         private MarkPackageBuilder $packages,
         private MarkPublicLinkService $publicLinks,
-        private \Closure $resolvePhotoLocalPath
+        private \Closure $resolvePhotoLocalPath,
+        private PdoMarkAnalysisRepository $analyses
     ) {}
 
     /**
@@ -30,11 +33,19 @@ final class MarkExportService
         string $outputMode,
         ?int $articleId,
         ?int $playlistId,
-        array $channels = []
+        array $channels = [],
+        string $exportMode = 'full'
     ): string {
+        if (!in_array($exportMode, ['full', MarkGapsOnly::MODE], true)) {
+            throw new InvalidArgumentException('Invalid MARK export mode.');
+        }
         $prompt = $this->prompts->assemble($analysisType, $outputMode, $channels);
         $source = $this->sources->collect($outputMode, $articleId, $playlistId);
         $source['public_links'] = $this->publicLinks->get($source);
+        if ($exportMode === MarkGapsOnly::MODE) {
+            $saved = $this->analyses->find($prompt['analysis_type'], $prompt['source_mode'], $articleId ?? 0, $playlistId ?? 0);
+            [$prompt, $source] = MarkGapsOnly::prepareExport($prompt, $source, $saved);
+        }
         return $this->packages->build($prompt, $source, $this->resolvePhotoLocalPath);
     }
 
@@ -52,7 +63,8 @@ final class MarkExportService
             MarkSourceProviderFactory::create($pdo),
             new MarkPackageBuilder(),
             new MarkPublicLinkService(new RexPublicUrlService($pdo)),
-            \Closure::fromCallable([$photoFiles, 'localPath'])
+            \Closure::fromCallable([$photoFiles, 'localPath']),
+            new PdoMarkAnalysisRepository($pdo)
         );
     }
 }

@@ -1,6 +1,7 @@
 import React from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { canUseNativeShare, copyShareText, openNativeShare, openTextShare } from "@helpers/shareUrls";
+import { sharePageUrl } from "@helpers/sourceParam";
 import "./shareactions.css";
 
 const isAndroid = () =>
@@ -11,7 +12,7 @@ function buildPermalink(paletteId, search) {
   const u = new URL(window.location.href);
   u.pathname = `/palette/${paletteId}/brands`;
   u.search = search || "";
-  return u.toString();
+  return sharePageUrl(u.toString());
 }
 
 export default function SharePaletteMenu({ className = "" }) {

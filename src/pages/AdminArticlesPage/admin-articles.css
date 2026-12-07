@@ -814,3 +814,24 @@
   .admin-articles .admin-articles__details-wide,
   .admin-articles .admin-articles__details-full { grid-column: 1; }
 }
+.admin-articles__preview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.admin-articles__preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #d9d7d0;
+}
+
+.admin-articles__preview-body {
+  overflow: auto;
+  background: #faf9f6;
+}
+
+.admin-articles__preview-status {
+  margin: 16px;
+}

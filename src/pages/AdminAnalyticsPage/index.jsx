@@ -5,7 +5,6 @@ import {
   useState,
 } from "react";
 import ANAIgnoreSettings from "./ANAIgnoreSettings";
-import { isAnalyticsTestMode } from "@helpers/authHelper";
 
 import {
   AdminButton,
@@ -69,6 +68,61 @@ function analyticsRowKey(resourceType, item) {
   return `${resourceType}:${item?.target_url || item?.resource_id}:${sourcePart}`;
 }
 
+function Clickpath({ eventId, selectedTitle, onBack }) {
+  const [steps, setSteps] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const params = new URLSearchParams({ clickpath_event_id: String(eventId) });
+        const response = await fetch(`${EVENTS_URL}?${params}`, {
+          credentials: "include",
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok || !data?.ok || !Array.isArray(data.items)) {
+          throw new Error(data?.error || "Failed to load clickpath");
+        }
+        if (!controller.signal.aborted) setSteps(data.items);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message || "Failed to load clickpath");
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [eventId]);
+
+  return (
+    <section aria-label="Clickpath">
+      <AdminButton type="button" variant="secondary" onClick={onBack}>Back to visits</AdminButton>
+      <h3>Clickpath</h3>
+      {error ? <AdminEmptyState title="Clickpath could not load" message={error} /> :
+        steps === null ? <AdminEmptyState title="Loading clickpath" /> :
+        steps.length === 0 ? <AdminEmptyState title="No recorded clickpath" /> : (
+          <ol>
+            {steps.map((step, index) => {
+              const selected = String(step.id) === String(eventId);
+              const title = step.page_title || (selected && selectedTitle) || step.path ||
+                fallbackTitle(step.resource_type, step.resource_id || "—");
+              return (
+                <li key={step.id}>
+                  <strong>{title}</strong>
+                  <div>{step.created_at} · {step.event_key}{step.resolver_key ? " · REX" : ""}
+                    {Number(step.is_test) === 1 && " · Test"}
+                    {index === 0 && " · First recorded"}
+                    {selected && " · Selected event"}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+    </section>
+  );
+}
+
 function AnalyticsVisitsDrawer({
   item,
   resourceType,
@@ -77,6 +131,7 @@ function AnalyticsVisitsDrawer({
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [clickpathId, setClickpathId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
   const loadEvents = useCallback(async () => {
@@ -172,6 +227,17 @@ function AnalyticsVisitsDrawer({
   const columns = useMemo(
     () => [
       {
+        key: "__clickpath__",
+        label: "Journey",
+        sortable: false,
+        render: (event) => event.session_id?.trim() ? (
+          <AdminButton type="button" size="sm" onClick={(click) => {
+            click.stopPropagation();
+            setClickpathId(event.id);
+          }}>Clickpath</AdminButton>
+        ) : "No session ID",
+      },
+      {
         key: "created_at",
         label: "Time",
         render: (event) => formatDateTime(event.created_at),
@@ -230,6 +296,11 @@ function AnalyticsVisitsDrawer({
     [deletingId]
   );
 
+  if (clickpathId !== null) {
+    return <Clickpath key={clickpathId} eventId={clickpathId} selectedTitle={item.title}
+      onBack={() => setClickpathId(null)} />;
+  }
+
   if (loading) {
     return <AdminEmptyState title="Loading visits" />;
   }
@@ -268,7 +339,6 @@ export default function AdminAnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [resourceTypes, setResourceTypes] = useState(["playlist"]);
-  const [testMode, setTestMode] = useState(isAnalyticsTestMode());
 
   const loadCounts = useCallback(
     async ({ showLoading = true } = {}) => {
@@ -432,32 +502,7 @@ export default function AdminAnalyticsPage() {
 
             <div className="admin-detail-header__actions">
               <ANAIgnoreSettings />
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 7,
-                  fontSize: 12,
-                  fontWeight: 700,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={testMode}
-                  onChange={(e) => {
-                    const enabled = e.target.checked;
-
-                    if (enabled) {
-                      localStorage.setItem("analyticsTestMode", "1");
-                    } else {
-                      localStorage.removeItem("analyticsTestMode");
-                    }
-
-                    setTestMode(enabled);
-                  }}
-                />
-                Test Mode
-              </label>
+              <span>Your browser’s visits are excluded from ANA.</span>
 
               <AdminButton
                 type="button"
@@ -496,6 +541,7 @@ export default function AdminAnalyticsPage() {
                   }`,
                 render: ({ item }) => (
                   <AnalyticsVisitsDrawer
+                    key={analyticsRowKey(resourceType, item)}
                     item={item}
                     resourceType={resourceType}
                     onChanged={() =>

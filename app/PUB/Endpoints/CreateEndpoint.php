@@ -296,6 +296,11 @@ final class CreateEndpoint
                     'ok' =>
                         true,
 
+                    'existing_count' => count($result['existing'] ?? []),
+                    'existing' => $result['existing'] ?? [],
+                    'removed_pub_asset_ids' => $result['removed_pub_asset_ids'] ?? [],
+                    'cleanup_warnings' => $result['cleanup_warnings'] ?? [],
+
                     'order_count' =>
                         count(
                             $orders

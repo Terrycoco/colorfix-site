@@ -2,7 +2,7 @@ import { photoImageProps } from "@helpers/imageThumb";
 import { useEffect, useMemo, useState } from "react";
 import BrandFooterLogo from "@components/BrandFooterLogo";
 import { copyShareText, openNativeShare, openTextShare } from "@helpers/shareUrls";
-import { withSourceParam } from "@helpers/sourceParam";
+import { sharePageUrl, withSourceParam } from "@helpers/sourceParam";
 import ViewerCtaButton from "../ViewerCtaButton";
 import "../paletteviewer.css";
 import "./clientpaletteviewer.css";
@@ -63,8 +63,9 @@ export default function ClientPaletteViewer({
   const viewerCtaLabel = meta?.viewer_cta_label || "";
   const viewerCtaUrl = meta?.viewer_cta_url || "";
 
-  const resolvedShareUrl =
+  const canonicalShareUrl =
     shareUrl || (typeof window !== "undefined" ? window.location.href : "");
+  const resolvedShareUrl = sharePageUrl(canonicalShareUrl, "client");
 
   const seoTitle = `${schemeTitle} | ColorFix`;
   const seoDescription = designDirection || shareText;
@@ -120,7 +121,7 @@ export default function ClientPaletteViewer({
       ["og:title", seoTitle],
       ["og:description", seoDescription],
       ["og:image", ogImageUrl],
-      ["og:url", resolvedShareUrl],
+      ["og:url", canonicalShareUrl],
     ];
 
     const previousTags = ogTags.map(([property]) => {
@@ -179,7 +180,7 @@ export default function ClientPaletteViewer({
 
       document.title = previousTitle;
     };
-  }, [seoTitle, seoDescription, ogImageUrl, resolvedShareUrl]);
+  }, [seoTitle, seoDescription, ogImageUrl, canonicalShareUrl]);
 
   const handleShare = async () => {
     if (!resolvedShareUrl) return;

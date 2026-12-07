@@ -54,40 +54,38 @@ class ArticleService
             'featured' => !empty($payload['featured']) ? 1 : 0,
         ];
 
-        if ($articleId > 0) {
-            $pdo = $this->repo->connection();
-            $owns = !$pdo->inTransaction();
-            if ($owns) $pdo->beginTransaction();
-            try {
-                $prior = $this->repo->lockArticle($articleId);
-                if (!$prior) throw new InvalidArgumentException('Article not found');
-                if (($prior['status'] ?? '') === 'published') {
-                    (new RexArticleAliases($pdo))->ensure($articleId, $slug, $title);
+        $pdo = $this->repo->connection();
+        $owns = !$pdo->inTransaction();
+        if ($owns) $pdo->beginTransaction();
+        try {
+            if ($articleId > 0) {
+                if (!$this->repo->lockArticle($articleId)) {
+                    throw new InvalidArgumentException('Article not found');
                 }
                 $this->repo->updateArticle($articleId, $data);
-                if ($owns) $pdo->commit();
-            } catch (\Throwable $e) {
-                if ($owns && $pdo->inTransaction()) $pdo->rollBack();
-                throw $e;
+            } else {
+                $articleId = $this->repo->createArticle($data);
             }
-        } else {
-            $articleId = $this->repo->createArticle($data);
-        }
+            (new RexArticleAliases($pdo))->ensure($articleId, $slug, $title);
 
-        if (!empty($data['featured'])) {
-            $this->repo->setExclusiveFeatured($articleId);
-        }
+            if (!empty($data['featured'])) {
+                $this->repo->setExclusiveFeatured($articleId);
+            }
 
-        $tagIds = $this->normalizeTagIds($payload['tags'] ?? []);
-        if ($tagIds !== null) {
-            $this->repo->setArticleTags($articleId, $tagIds);
-        }
+            $tagIds = $this->normalizeTagIds($payload['tags'] ?? []);
+            if ($tagIds !== null) {
+                $this->repo->setArticleTags($articleId, $tagIds);
+            }
 
-        if (array_key_exists('sections', $payload) && is_array($payload['sections'])) {
-            $this->syncSections($articleId, $payload['sections']);
+            if (array_key_exists('sections', $payload) && is_array($payload['sections'])) {
+                $this->syncSections($articleId, $payload['sections']);
+            }
+            if ($owns) $pdo->commit();
+            return $articleId;
+        } catch (\Throwable $e) {
+            if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
         }
-
-        return $articleId;
     }
 
     public function listTags(): array
@@ -134,7 +132,8 @@ class ArticleService
         return $tagIds;
     }
 
-    private function syncSections(int $articleId, array $sections): void
+    /** Synchronize an ordered section set after the caller has validated its ownership. */
+    public function syncSections(int $articleId, array $sections): void
     {
         $sections = $this->normalizeSectionOrder($sections);
         $existing = $this->repo->listSections($articleId);

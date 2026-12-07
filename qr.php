@@ -2,13 +2,12 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/api/db.php';
+require_once __DIR__ . '/api/autoload.php';
 require_once __DIR__ . '/api/functions/watch-config.php';
 
 $reservationKey = 'business-card:qr';
-$source = trim((string)($_GET['src'] ?? 'qr'));
-if ($source === '') {
-    $source = 'qr';
-}
+$attribution = $_GET;
+if (($attribution['src'] ?? null) === 'qr') $attribution['src'] = 'bc';
 
 $config = loadWatchConfig($pdo ?? null);
 $configuredPlaylistInstanceId = (int)($config['playlist_instance_id'] ?? 0);
@@ -53,7 +52,7 @@ if (!$row || empty($row['playlist_instance_id'])) {
 }
 
 if (!$row || empty($row['playlist_instance_id'])) {
-    header('Location: /', true, 302);
+    header('Location: ' . \App\ANA\Services\ANASourceUrl::forward('/', $attribution, 'bc'), true, 302);
     exit;
 }
 
@@ -63,8 +62,8 @@ if ($target === '') {
 }
 
 $params = $_GET;
-$params['src'] = $source;
+unset($params['src']);
 $query = http_build_query($params);
 $location = '/p/' . rawurlencode($target) . ($query !== '' ? '?' . $query : '');
-header('Location: ' . $location, true, 302);
+header('Location: ' . \App\ANA\Services\ANASourceUrl::forward($location, $attribution, 'bc'), true, 302);
 exit;

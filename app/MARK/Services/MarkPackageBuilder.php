@@ -35,7 +35,7 @@ final class MarkPackageBuilder
             throw new RuntimeException('MARK source has invalid photo data.');
         }
         if (count($photos) > 300) {
-            throw new RuntimeException('MARK export exceeds the 300-photo safety limit.');
+            throw new MarkExportException('The selected sources contain more than 300 photos. Export the article and playlist separately.');
         }
 
         $file = tempnam(sys_get_temp_dir(), 'mark-export-');
@@ -65,7 +65,7 @@ final class MarkPackageBuilder
                 $relativePath = (string) ($photo['rel_path'] ?? '');
                 $localPath = $resolvePhotoLocalPath($relativePath);
                 if ($localPath === null || !is_file($localPath) || !is_readable($localPath)) {
-                    throw new RuntimeException("PHOTOS cannot supply a readable local image for photo {$photoId}.");
+                    throw new MarkExportException("Photo #{$photoId} has no readable image file. Check it in the Photo Library and retry.");
                 }
                 $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($localPath);
                 $ext = match ($mime) {
@@ -75,15 +75,18 @@ final class MarkPackageBuilder
                     default => null,
                 };
                 if ($ext === null) {
-                    throw new RuntimeException("Unsupported image format for photo {$photoId}.");
+                    throw new MarkExportException("Photo #{$photoId} is in an unsupported format. MARK can export JPEG, PNG, or WebP images.");
                 }
                 $bytes = filesize($localPath);
-                if ($bytes === false || $bytes > 40 * 1024 * 1024) {
-                    throw new RuntimeException("Image {$photoId} exceeds the 40 MB file limit.");
+                if ($bytes === false) {
+                    throw new MarkExportException("MARK could not read the size of photo #{$photoId}. Check it in the Photo Library and retry.");
+                }
+                if ($bytes > 40 * 1024 * 1024) {
+                    throw new MarkExportException("Photo #{$photoId} exceeds MARK's 40 MB per-image limit.");
                 }
                 $totalBytes += $bytes;
                 if ($totalBytes > 500 * 1024 * 1024) {
-                    throw new RuntimeException('MARK export exceeds the 500 MB image limit.');
+                    throw new MarkExportException('The selected photos exceed MARK’s 500 MB package limit. Export the article and playlist separately.');
                 }
                 $member = sprintf('images/photo-%d.%s', $photoId, $ext);
                 if (!$zip->addFile($localPath, $member)) {
@@ -107,6 +110,7 @@ final class MarkPackageBuilder
                 || !$zip->addFromString('source.json', $json([
                     'analysis_type' => $assembledPrompt['analysis_type'] ?? null,
                     'source_mode' => $assembledPrompt['source_mode'] ?? null,
+                    ...(isset($assembledPrompt['export_mode']) ? ['export_mode' => $assembledPrompt['export_mode']] : []),
                     'channels' => $assembledPrompt['channels'] ?? [],
                     'matrix_rules' => $assembledPrompt['matrix_rules'] ?? [],
                     'active_audience_ids' => $assembledPrompt['active_audience_ids'] ?? [],

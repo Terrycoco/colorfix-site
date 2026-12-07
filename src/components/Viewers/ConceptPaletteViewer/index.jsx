@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import BrandFooterLogo from "@components/BrandFooterLogo";
 import LogoAnimated from "@components/LogoAnimated";
 import { copyShareText, openNativeShare, openTextShare } from "@helpers/shareUrls";
-import { withSourceParam } from "@helpers/sourceParam";
+import { sharePageUrl, withSourceParam } from "@helpers/sourceParam";
 import ViewerCtaButton from "../ViewerCtaButton";
 import "../paletteviewer.css";
 import "../conceptpaletteviewer.css";
@@ -48,8 +48,7 @@ export default function ConceptPaletteViewer({
     : [];
   const photoAlt = meta?.photo_alt || "Design concept";
 
-  const resolvedShareUrl =
-    shareUrl || (typeof window !== "undefined" ? window.location.href : "");
+  const resolvedShareUrl = sharePageUrl(shareUrl || (typeof window !== "undefined" ? window.location.href : ""));
 
   const resolvedPlaylistUrl = withSourceParam(playlistUrl || meta?.playlist_url || "");
   const resolvedPlaylistLabel = meta?.cta_label || "Watch the Transformation";

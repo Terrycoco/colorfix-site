@@ -3,6 +3,15 @@ declare(strict_types=1);
 
 namespace App\PUB\Create;
 
+use App\MARK\Services\MarkPubService;
+use App\MARK\Services\MarkProductionSelection;
+use App\PHOTOS\Services\PhotoMarketingSourceService;
+use App\PHOTOS\Services\PhotoCropService;
+use App\PHOTOS\Services\PhotoReplacementService;
+use App\PUB\Analyze\MarkMediaIdentity;
+use App\PUB\Analyze\MarkOrderPreparer;
+use App\PUB\Services\PubProductionChoices;
+use App\REX\Services\RexPublicUrlService;
 use App\PUB\Create\Pinterest\BeforeAfterVideoCreator;
 use App\PUB\Create\Pinterest\CompositeCreator;
 use App\PUB\Create\Pinterest\IdeaCreator;
@@ -353,6 +362,7 @@ final class CreateManager implements PubComManagerContract
                     ) use (
                         $existingPolicy
                     ): bool {
+                        if (!empty($match['same_mark_run'])) return false;
                         $state =
                             (string)(
                                 $match[
@@ -460,6 +470,7 @@ final class CreateManager implements PubComManagerContract
         $created = [];
         $queued = [];
         $failed = [];
+        $existing = [];
 
         /*
          * A STOP_LINE disposition stops only that specialist
@@ -595,21 +606,23 @@ final class CreateManager implements PubComManagerContract
                         );
 
 
-                    $gate =
-                        $this->authorizeCreator(
-                            $creator,
-                            $ingredients
-                        );
+                    $match = $existingByOrderIndex[(int)$index] ?? null;
+                    $alreadyPreparedMark = !empty($match['same_mark_run']) && $this->assets->replacementAlreadyPrepared(
+                        (int)$match['existing_asset']['pub_asset_id'],
+                        ['creator_key' => $this->creatorKeyForAssetType($assetType), 'mark_media_key' => true] + $box,
+                        $ingredients
+                    );
+                    $gate = $alreadyPreparedMark ? null : $this->authorizeCreator($creator, $ingredients);
 
 
                     $pubComChannel =
                         $gate[
                             'channel'
-                        ];
+                        ] ?? null;
 
 
                     if (
-                        !$gate[
+                        $gate !== null && !$gate[
                             'disposition'
                         ]->shouldContinue()
                     ) {
@@ -982,9 +995,10 @@ final class CreateManager implements PubComManagerContract
                         $queued[] =
                             $productionEntry;
 
+                    } elseif (isset($resolved['ingredients']['mark_order'])) {
+                        $existing[] = $productionEntry;
                     } else {
-                        $created[] =
-                            $productionEntry;
+                        $created[] = $productionEntry;
                     }
 
 
@@ -1211,7 +1225,7 @@ final class CreateManager implements PubComManagerContract
                 if (
                     $pubAssetId > 0
                     &&
-                    in_array(
+                    (isset($resolved['ingredients']['mark_order']) || in_array(
                         $failedAssetType,
                         [
                             'pin_composite',
@@ -1220,7 +1234,7 @@ final class CreateManager implements PubComManagerContract
                             'pin_teaser',
                         ],
                         true
-                    )
+                    ))
                 ) {
                     try {
                         $this->assets
@@ -1239,8 +1253,11 @@ final class CreateManager implements PubComManagerContract
                                     'pin_teaser' =>
                                         'teaser_create_failed',
 
-                                    default =>
+                                    'pin_composite' =>
                                         'composite_create_failed',
+
+                                    default =>
+                                        'create_failure',
                                 },
                                 $e->getMessage()
                             );
@@ -1337,11 +1354,32 @@ final class CreateManager implements PubComManagerContract
         }
 
 
-        $acceptedEntries = [
-            ...$created,
-            ...$queued,
-        ];
+        $acceptedEntries = [...$created, ...$queued, ...$existing];
+        $processed = array_column([...$acceptedEntries, ...$failed], 'index');
+        foreach (array_diff(array_keys($orders), $processed) as $index) {
+            $failed[] = ['index' => $index, 'error' => 'CREATE stopped before starting this asset. Retry the outstanding work.'];
+        }
 
+        $removed = [];
+        $cleanupWarnings = [];
+        if (!$failed) {
+            $reconciled = [];
+            foreach ($acceptedEntries as $entry) {
+                $box = $orders[$entry['index']]['box'] ?? [];
+                $mark = $box['ingredients']['mark_order'] ?? null;
+                if (!$mark) continue;
+                $scope = [$mark['analysis_type'], $mark['source_mode'], (int)$mark['article_id'], (int)$mark['playlist_id']];
+                $key = json_encode($scope);
+                if (isset($reconciled[$key])) continue;
+                $reconciled[$key] = true;
+                try {
+                    $removed = [...$removed, ...$this->removeSupersededMarkAssets($scope, $mark['revision'], (int)$box['pub_run_id'])];
+                } catch (Throwable $e) {
+                    error_log('MARK PUB cleanup failed: ' . $e->getMessage());
+                    $cleanupWarnings[] = 'Superseded MARK assets could not be cleaned up. Review the playlist assets before packaging.';
+                }
+            }
+        }
 
         $replacedCount =
             count(
@@ -1408,6 +1446,10 @@ final class CreateManager implements PubComManagerContract
 
             'failed' =>
                 $failed,
+
+            'existing' => $existing,
+            'removed_pub_asset_ids' => $removed,
+            'cleanup_warnings' => $cleanupWarnings,
         ];
     }
 
@@ -1719,7 +1761,6 @@ final class CreateManager implements PubComManagerContract
                     ]
                     : [];
 
-
             if (
                 $assetType === ''
                 ||
@@ -1730,6 +1771,25 @@ final class CreateManager implements PubComManagerContract
                 continue;
             }
 
+
+            if (isset($ingredients['mark_order'])) {
+                $marked = $this->markMediaMatch($box, $ingredients);
+                $sameRun = !empty($marked['mark_media_key'])
+                    && (int)$marked['pub_run_id'] === (int)$box['pub_run_id'];
+                $approvedId = (int)($ingredients['mark_order']['replacement_asset_id'] ?? 0);
+                if ($marked && PdoPubAssetRepository::canReplaceMarkMedia($marked)
+                    && ((int)$marked['pub_asset_id'] === $approvedId || ($sameRun && $approvedId === 0))) {
+                    $matches[] = [
+                        'same_mark_run' => $sameRun,
+                        'order_index' => (int)$index, 'existing_state' => 'unshipped',
+                        'asset_type' => $assetType, 'source_type' => $sourceType, 'source_id' => $sourceId,
+                        'sort_order' => $sortOrder, 'incoming_search_title' => (string)$box['search_title'],
+                        'existing_asset' => ['pub_asset_id' => (int)$marked['pub_asset_id'],
+                            'pipeline_stage' => $marked['pipeline_stage']],
+                    ];
+                }
+                continue;
+            }
 
             /*
              * Logical identity is NOT sort_order.
@@ -2892,6 +2952,11 @@ final class CreateManager implements PubComManagerContract
             $existingAction = null;
             $predecessorPubAssetId = null;
             $alreadyPrepared = false;
+            if (isset($ingredients['mark_order'])) {
+                $assetReservation['mark_media_key'] = $this->assertMarkOrder(
+                    $box, $ingredients, (int)($existingMatch['existing_asset']['pub_asset_id'] ?? 0)
+                );
+            }
 
 
             if (is_array($existingMatch)) {
@@ -2942,7 +3007,7 @@ final class CreateManager implements PubComManagerContract
                                 'unshipped'
                             ]
                             ?? 'check'
-                        ) !== 'replace'
+                        ) !== 'replace' && empty($existingMatch['same_mark_run'])
                     ) {
                         throw new RuntimeException(
                             'CREATE requires explicit replace authorization for an existing in-house asset.'
@@ -3271,9 +3336,133 @@ final class CreateManager implements PubComManagerContract
         }
 
 
+        if (isset($ingredients['mark_order']) && in_array($box['asset_type'] ?? '', ['pin_idea', 'pin_idea_palette'], true)) {
+            $ingredients['search_title'] = (string)($box['search_title'] ?? '');
+        }
         return $ingredients;
     }
 
+    /** Reconcile only filed orders from the same saved MARK analysis. */
+    private function removeSupersededMarkAssets(array $scope, string $revision, int $runId): array
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $saved = MarkPubService::fromPdo($this->pdo)->getSavedRecommendations(...$scope, lock: true);
+            if (($saved['revision'] ?? null) !== $revision) {
+                throw new RuntimeException('The saved MARK recommendations changed during CREATE.');
+            }
+            $playlistId = $scope[3];
+            $recommended = [];
+            foreach ($saved['assets'] as $asset) {
+                $type = MarkOrderPreparer::assetType($asset['destination'], $asset['dest_type']);
+                if (!$type) continue;
+                $photo = $type === 'youtube_video' ? null : (int)($asset['photo_library_id'] ?? 0);
+                if ((int)($asset['source_id'] ?? 0) !== $playlistId || $photo === 0) {
+                    throw new RuntimeException('A saved MARK asset has incomplete media identity.');
+                }
+                $recommended[MarkMediaIdentity::key($playlistId, $type, $photo)] = true;
+            }
+            $removed = $this->assets->removeSupersededMarkAssets($saved['identity'], $recommended, $runId);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+        }
+
+        $outputRoot = realpath($this->projectRoot . '/public/pub_assets');
+        foreach ($removed as $asset) {
+            foreach (['file_path', 'thumbnail_file_path'] as $field) {
+                $file = (string)($asset[$field] ?? '');
+                if ($file === '') continue;
+                $path = realpath($file);
+                if (!$outputRoot || !$path || !str_starts_with($path, $outputRoot . DIRECTORY_SEPARATOR)
+                    || !is_file($path)) continue;
+                try {
+                    $this->assets->assertNotPhotoLibraryFile($path);
+                    if (!unlink($path)) throw new RuntimeException('Could not remove superseded PUB output.');
+                } catch (Throwable $e) {
+                    error_log('MARK PUB output cleanup failed: ' . $e->getMessage());
+                }
+            }
+        }
+        return array_map('intval', array_column($removed, 'pub_asset_id'));
+    }
+
+    private function markMediaMatch(array $box, array $ingredients): ?array
+    {
+        $playlist = (int)$box['source_id'];
+        $type = (string)$box['asset_type'];
+        $photo = $type === 'youtube_video' ? null : (int)($ingredients['source']['photo_library_id'] ?? 0);
+        return $this->assets->findMarkMedia($playlist, $type, $photo, MarkMediaIdentity::key($playlist, $type, $photo),
+            $ingredients['source']['file_path'] ?? null);
+    }
+
+    private function assertMarkOrder(array $box, array $ingredients, int $approvedReplacementId): string
+    {
+        $identity = $ingredients['mark_order'];
+        $playlist = (int)$box['source_id'];
+        $article = (int)($identity['article_id'] ?? 0);
+        $type = (string)$box['asset_type'];
+        $saved = MarkPubService::fromPdo($this->pdo)->getSavedRecommendations(
+            (string)($identity['analysis_type'] ?? ''), (string)($identity['source_mode'] ?? ''), $article, $playlist
+        );
+        $order = $saved['assets'][$identity['index'] ?? -1] ?? null;
+        if (!$order || ($identity['revision'] ?? null) !== $saved['revision']
+            || $box['source_type'] !== 'playlist' || (int)($identity['playlist_id'] ?? 0) !== $playlist
+            || (int)($order['source_item_id'] ?? 0) !== (int)($identity['source_item_id'] ?? 0) ||
+            (int)($order['source_id'] ?? 0) !== $playlist ||
+            ($order['destination'] ?? '') !== $box['channel'] ||
+            MarkOrderPreparer::assetType($order['destination'], $order['dest_type']) !== $type ||
+            MarkOrderPreparer::destination(new RexPublicUrlService($this->pdo), $order['link_target'] ?? null, $article, $playlist) !== $box['pingback']) {
+            throw new RuntimeException('The MARK recommendation changed. Run Analyze again before creating it.');
+        }
+        if (trim((string)($box['search_title'] ?? '')) === '' || trim((string)($box['description'] ?? '')) === '') {
+            throw new RuntimeException('Enter a title and description before CREATE.');
+        }
+        $photoId = $type === 'youtube_video' ? null : (int)($order['photo_library_id'] ?? 0);
+        if ($photoId !== null) {
+            $photo = (new PhotoMarketingSourceService($this->pdo))->get($photoId);
+            $file = (new PhotoReplacementService($this->pdo, $this->projectRoot))->localPath((string)($photo['rel_path'] ?? ''));
+            if (!$file || $file !== ($ingredients['source']['file_path'] ?? null) ||
+                $photoId !== (int)($ingredients['source']['photo_library_id'] ?? 0)) {
+                throw new RuntimeException('The MARK-selected photo changed. Run Analyze again.');
+            }
+        }
+        $key = MarkMediaIdentity::key($playlist, $type, $photoId);
+        if (array_key_exists('palette_hexes', $order)) {
+            $available = (new PubProductionChoices($this->pdo, $this->projectRoot))
+                ->savedSwatches($playlist, $photoId, (int)($order['source_item_id'] ?? 0));
+            if ($ingredients['palette_colors'] !== PubProductionChoices::paletteIngredients(
+                MarkProductionSelection::swatches($order['palette_hexes'], $available)
+            )) throw new RuntimeException('The MARK swatches changed. Run Analyze again.');
+        }
+        if (array_key_exists('thumbnail', $order)) {
+            $thumbnail = (new PubProductionChoices($this->pdo, $this->projectRoot))
+                ->thumbnail($playlist, $order['thumbnail'], $ingredients['cover']);
+            if (($ingredients['thumbnail'] ?? null) !== $thumbnail) {
+                throw new RuntimeException('The MARK thumbnail changed. Run Analyze again.');
+            }
+        } elseif (isset($ingredients['thumbnail'])) {
+            throw new RuntimeException('The MARK thumbnail changed. Run Analyze again.');
+        }
+        $existing = $this->markMediaMatch($box, $ingredients);
+        $existingIngredients = json_decode((string)($existing['ingredients'] ?? ''), true);
+        if (isset($existingIngredients['mark_order'])
+            && !MarkMediaIdentity::sameAnalysis($existingIngredients['mark_order'], $saved['identity'])) {
+            throw new RuntimeException('This asset belongs to another saved MARK analysis.');
+        }
+        if ($existing && !PdoPubAssetRepository::canReplaceMarkMedia($existing)) {
+            throw new RuntimeException('This MARK media asset has shipped, is shipping, or has a possible shipped match.');
+        }
+        $incomingId = (int)($identity['replacement_asset_id'] ?? 0);
+        $sameRunRetry = $incomingId === 0 && ($existing['mark_media_key'] ?? null) === $key
+            && (int)$existing['pub_run_id'] === (int)$box['pub_run_id'];
+        if ((int)($existing['pub_asset_id'] ?? 0) !== $approvedReplacementId
+            || ($incomingId !== $approvedReplacementId && !$sameRunRetry)) {
+            throw new RuntimeException('The existing MARK asset changed. Run Analyze again before creating it.');
+        }
+        return $key;
+    }
 
     /**
      * Read the Creator identity from a NEW sealed box.
@@ -3518,6 +3707,19 @@ final class CreateManager implements PubComManagerContract
                 $ingredients['existing_article_id'] = (int)$link['article_id'];
                 $ingredients['overwrite_authorized'] = true;
             }
+        }
+        if (in_array($assetType, ['pin_idea', 'pin_idea_palette'], true)) {
+            $source = $ingredients['source'];
+            $photoId = (int)($source['photo_library_id'] ?? 0);
+            unset($ingredients['source']['saved_crop']);
+            if ($photoId > 0 && ($size = getimagesize($source['file_path']))) {
+                $crop = PhotoCropService::fromPdo($this->pdo)->getCrop($photoId, $size[0], $size[1], 'pinterest');
+                if ($crop['is_custom']) $ingredients['source']['saved_crop'] = $crop;
+            }
+        }
+        if ($assetType === 'youtube_video' && isset($ingredients['mark_order'])) {
+            $ingredients['slides'] = (new PubProductionChoices($this->pdo, $this->projectRoot))
+                ->videoSlidesWithPlaylistCrops($ingredients['slides']);
         }
         return $creator->create(
             $pubAssetId,
@@ -3962,20 +4164,12 @@ final class CreateManager implements PubComManagerContract
                 );
 
 
+        $ingredients = $order['ingredients'] ?? [];
         $cover =
             is_array(
-                $order[
-                    'ingredients'
-                ][
-                    'cover'
-                ]
-                ?? null
+                $ingredients['thumbnail'] ?? $ingredients['cover'] ?? null
             )
-                ? $order[
-                    'ingredients'
-                ][
-                    'cover'
-                ]
+                ? ($ingredients['thumbnail'] ?? $ingredients['cover'])
                 : null;
 
 
@@ -3986,7 +4180,46 @@ final class CreateManager implements PubComManagerContract
         }
 
 
-        return $cover;
+        return array_replace(array_intersect_key($ingredients['cover'] ?? [], ['text_color' => true]), $cover);
+    }
+
+    public function updateYouTubeThumbnail(int $id, array $selection): array
+    {
+        $ownsTransaction = !$this->pdo->inTransaction();
+        if ($ownsTransaction) $this->pdo->beginTransaction();
+        $rendered = null;
+        try {
+            $asset = $this->assets->lockYouTubeThumbnailAsset($id);
+            $order = $this->assets->getOrder($id);
+            $cover = $order['ingredients']['cover'] ?? null;
+            if (!is_array($cover)) throw new RuntimeException('The video has no saved cover for thumbnail production.');
+            if (empty($selection['photo_library_id'])) {
+                $headline = trim((string)($selection['headline'] ?? '')) ?: $cover['title'];
+                if (mb_strlen($headline) > 120) throw new RuntimeException('Use a thumbnail headline of at most 120 characters.');
+                $thumbnail = array_replace($cover, ['photo_library_id' => null, 'headline' => $headline, 'title' => $headline]);
+            } else {
+                $thumbnail = (new PubProductionChoices($this->pdo, $this->projectRoot))
+                    ->thumbnail((int)$asset['source_id'], $selection, $cover);
+            }
+            if (array_key_exists('text_color', $selection)) {
+                $thumbnail['text_color'] = strtoupper(trim((string)$selection['text_color']));
+            } elseif (!empty($order['ingredients']['thumbnail']['text_color'])) {
+                $thumbnail['text_color'] = $order['ingredients']['thumbnail']['text_color'];
+            }
+            $rendered = $this->playlistVideoCreator()->recreateThumbnail($id, $thumbnail);
+            $order['ingredients']['thumbnail'] = $thumbnail;
+            $this->assets->saveYouTubeThumbnail($id, $order, $rendered);
+            if ($ownsTransaction) $this->pdo->commit();
+        } catch (Throwable $error) {
+            if ($ownsTransaction && $this->pdo->inTransaction()) $this->pdo->rollBack();
+            if ($rendered !== null) @unlink($rendered['file_path']);
+            throw $error;
+        }
+        // Only retire an earlier stand-alone thumbnail generated by this editor.
+        $old = (string)($asset['thumbnail_file_path'] ?? '');
+        if ($ownsTransaction && dirname($old) === dirname($rendered['file_path']) &&
+            preg_match('/^' . $id . '-thumbnail-[a-f0-9]{16}\.jpg$/D', basename($old))) @unlink($old);
+        return $this->assets->getById($id);
     }
 
 

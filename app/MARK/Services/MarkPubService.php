@@ -16,6 +16,11 @@ use InvalidArgumentException;
  */
 final class MarkPubService
 {
+    public static function fromPdo(\PDO $pdo): self
+    {
+        return new self(new PdoMarkAnalysisRepository($pdo), new PdoMarkMatrixRepository($pdo));
+    }
+
     public function __construct(
         private PdoMarkAnalysisRepository $analyses,
         private PdoMarkMatrixRepository $matrix
@@ -36,17 +41,18 @@ final class MarkPubService
      * This does NOT mean the assets have been published or independently approved.
      * Explicit Save in MARK is the existing editorial acceptance point.
      *
-     * @return array{identity:array<string,int|string>,assets:list<array<string,mixed>>}|null
+     * @return array{identity:array<string,int|string>,assets:list<array<string,mixed>>,revision:string}|null
      */
     public function getSavedRecommendations(
         string $analysisType,
         string $sourceMode,
         int $articleId,
-        int $playlistId
+        int $playlistId,
+        bool $lock = false
     ): ?array {
         [$analysisType, $sourceMode, $articleId, $playlistId] =
             self::identity($analysisType, $sourceMode, $articleId, $playlistId);
-        $saved = $this->analyses->find($analysisType, $sourceMode, $articleId, $playlistId);
+        $saved = $this->analyses->find($analysisType, $sourceMode, $articleId, $playlistId, $lock);
         if ($saved === null) return null;
         if (!isset($saved['assets']) || !is_array($saved['assets']) || !array_is_list($saved['assets'])) {
             throw new InvalidArgumentException('Saved MARK analysis has no valid assets list.');
@@ -57,6 +63,7 @@ final class MarkPubService
                 'article_id' => $articleId, 'playlist_id' => $playlistId,
             ],
             'assets' => $saved['assets'],
+            'revision' => MarkGapsOnly::revision($saved),
         ];
     }
 
@@ -70,7 +77,7 @@ final class MarkPubService
      * the selected pair cannot be validated without PHOTOS information.
      *
      * @param array<int,string> $photoOrientations
-     * @return array{orders:list<array<string,mixed>>,review:list<array<string,mixed>>}
+     * @return array{orders:list<array<string,mixed>>,review:list<array<string,mixed>>,revision:?string}
      */
     public function prepareOrders(
         string $analysisType,
@@ -80,7 +87,7 @@ final class MarkPubService
         array $photoOrientations = []
     ): array {
         $saved = $this->getSavedRecommendations($analysisType, $sourceMode, $articleId, $playlistId);
-        if ($saved === null) return ['orders' => [], 'review' => []];
+        if ($saved === null) return ['orders' => [], 'review' => [], 'revision' => null];
         $articleId = (int)$saved['identity']['article_id'];
         $playlistId = (int)$saved['identity']['playlist_id'];
         $orders = [];
@@ -116,6 +123,7 @@ final class MarkPubService
                 'photo_library_id' => self::positiveId($asset['photo_library_id'] ?? null),
                 'link_target' => $asset['link_target'] ?? null,
                 'copy' => $asset['copy'],
+                ...array_intersect_key($asset, array_flip(['palette_hexes', 'thumbnail'])),
             ];
             if ($destination === 'pinterest' && $destType === 'artwork') {
                 $candidates = $asset['photo_library_ids'] ?? $asset['candidate_photo_ids'] ?? null;
@@ -134,7 +142,7 @@ final class MarkPubService
             }
             $orders[] = $order;
         }
-        return ['orders' => $orders, 'review' => $review];
+        return ['orders' => $orders, 'review' => $review, 'revision' => $saved['revision']];
     }
 
     /**

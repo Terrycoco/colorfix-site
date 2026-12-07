@@ -36,7 +36,7 @@ final class PhotoThumbnailService
         foreach (self::WIDTHS as $candidate) { if ($candidate >= $width) { $width = $candidate; break; } }
         $quality = $quality <= 80 ? 80 : 88;
         $crops = new PhotoCropService(new PdoPhotoCropRepository($this->pdo));
-        if ($cropType !== 'original') $crops->preset($cropType);
+        if (!in_array($cropType, ['original', 'playlist'], true)) $crops->preset($cropType);
         $photo = (new PdoPhotoLibraryRepository($this->pdo))->findThumbnailSource($photoId);
         if (!$photo) throw new OutOfBoundsException('Not found');
         $relPath = trim((string)$photo['rel_path']);
@@ -48,7 +48,11 @@ final class PhotoThumbnailService
         $info = @getimagesize($sourcePath);
         if (!$info || !in_array($info['mime'] ?? '', ['image/jpeg','image/png','image/webp'], true)) throw new RuntimeException('Invalid source image');
         // Existing normalized crops refer to stored source pixels. Crop before EXIF orientation.
-        $crop = $cropType === 'original' ? null : $crops->getCrop($photoId, $info[0], $info[1], $cropType);
+        $crop = match ($cropType) {
+            'original' => null,
+            'playlist' => $crops->getPlaylistCrop($photoId, $info[0], $info[1]),
+            default => $crops->getCrop($photoId, $info[0], $info[1], $cropType),
+        };
         if (empty($crop['is_custom'])) $crop = null;
         $fallback = ['path'=>$sourcePath, 'mime'=>$info['mime'], 'is_custom'=>false, 'optimized'=>false, 'requires_crop'=>$crop !== null];
         if (filesize($sourcePath) > self::MAX_BYTES || $info[0] * $info[1] > self::MAX_PIXELS) return $fallback;

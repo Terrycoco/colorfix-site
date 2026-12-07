@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace App\PUB\Analyze;
 
-use App\MARK\Repos\PdoMarkAnalysisRepository;
-use App\MARK\Repos\PdoMarkMatrixRepository;
 use App\MARK\Services\MarkPubService;
 use App\PUB\Analyze\Pinterest\BeforeAfterVideoAnalyzer;
 use App\PUB\Analyze\Pinterest\CompositeAnalyzer;
@@ -142,10 +140,44 @@ final class AnalyzeManager implements PubComManagerContract
             return [];
         }
 
-        return (new MarkPubService(
-            new PdoMarkAnalysisRepository($this->pdo),
-            new PdoMarkMatrixRepository($this->pdo)
-        ))->listAvailableForPlaylist($sourceId);
+        return MarkPubService::fromPdo($this->pdo)->listAvailableForPlaylist($sourceId);
+    }
+
+    public function analyzeMark(string $sourceType, int $sourceId, array $identity): array
+    {
+        if ($sourceType !== 'playlist' || $sourceId <= 0 || (int)($identity['playlist_id'] ?? 0) !== $sourceId) {
+            throw new RuntimeException('The MARK analysis does not match the selected playlist.');
+        }
+        $source = $this->prepareSource($sourceType, $sourceId);
+        $preparer = new MarkOrderPreparer($this->pdo, $this->projectRoot);
+        $result = $preparer->prepare($sourceId, $identity, $source, function () use ($source): array {
+            $assignment = $this->prepareAnalyzerAssignment('youtube_video', $source);
+            if (!$assignment['disposition']->shouldContinue()) {
+                throw new RuntimeException($assignment['disposition']->signal()->message());
+            }
+            return $this->runAuthorizedAnalyzer('youtube_video', $source, $assignment)['proposals'][0] ?? [];
+        });
+        $boxes = $result['boxes'];
+        $runId = $this->runService()->start($sourceType, $sourceId, count($boxes));
+        $seo = null;
+        try {
+            $seo = $preparer->applySeo($result['seo']);
+            if ($seo !== null) {
+                $result['results'][] = ['mark_asset_index' => $seo['mark_asset_index'],
+                    'status' => $seo['changed'] ? 'updated' : 'current', 'asset_type' => 'article_seo'];
+            }
+        } catch (Throwable $e) {
+            $result['failed'][] = ['mark_asset_index' => $result['seo']['mark_asset_index'] ?? null, 'error' => $e->getMessage()];
+        }
+        if (!$boxes) $this->runService()->complete($runId, 0, count($result['failed']));
+        return [
+            'pub_run_id' => $runId, 'source_type' => $sourceType, 'source_id' => $sourceId,
+            'analysis_mode' => 'mark', 'mark_identity' => $identity, 'article_seo' => $seo,
+            'output_types' => array_values(array_unique(array_column($boxes, 'asset_type'))),
+            'mark_results' => $result['results'],
+            'boxes' => array_map(static fn(array $box): array => ['pub_run_id' => $runId] + $box, $boxes),
+            'failed' => $result['failed'], 'skipped' => $result['skipped'],
+        ];
     }
 
     /**

@@ -36,4 +36,15 @@ final class PdoFrontPageBuildContentRepository
 
         return $map;
     }
+
+    /** @param list<string> $order */
+    public function saveTileOrder(array $order): void
+    {
+        $stmt = $this->pdo->prepare(
+            "INSERT INTO front_page_build_content (build_key, content_key, content_value, is_active)
+             VALUES ('public_home', 'tile_order', :content_value, 1)
+             ON DUPLICATE KEY UPDATE content_value = VALUES(content_value), is_active = 1"
+        );
+        $stmt->execute(['content_value' => json_encode($order, JSON_THROW_ON_ERROR)]);
+    }
 }

@@ -202,6 +202,17 @@ final class MarkPromptService
         // The editable response_format record is included IN FULL at its configured
         // position. Never slice it at a legacy heading or insert a second response contract.
         // The ZIP package builder continues to put the assembled brief in PROMPT.md.
+        $sections[] = <<<'PROMPT'
+## Photograph selection and final quality check
+
+Inspect each actual photograph against the proposed search phrase. The image itself must visibly deliver what the searcher expects. A matching caption, adjacent image, or collection theme cannot compensate for a weak visual match. For artwork-inspired interiors, favor the strongest relevant room photographs. Use the original painting as context and recommend a Pin featuring it only when the intended search is specifically for that artwork and the image directly satisfies it.
+
+For a Pinterest idea_palette asset, add palette_hexes to the asset as an ordered array of one to four distinct six-digit hex values. Use only colors from the photograph's associated saved palette in source.palettes (the photo's palette_id, or the slide's saved_palette_id if the photo has none). Select and order them for this specific room using the actual photograph and its design notes. If the room has no saved palette, choose another eligible recipe.
+
+For a YouTube video asset, add thumbnail with photo_library_id and headline (1 to 120 characters). Choose a relevant playlist photograph and a short, legible headline for the thumbnail independently of the playlist cover and video title.
+
+These production selections are top-level fields of each asset, outside copy.
+PROMPT;
 
         return [
             'analysis_type' => $analysisType,

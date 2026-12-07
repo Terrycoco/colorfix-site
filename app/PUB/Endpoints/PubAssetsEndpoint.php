@@ -4,6 +4,9 @@ declare(strict_types=1);
 namespace App\PUB\Endpoints;
 
 use App\PUB\Contracts\PubContract;
+use App\MARK\Services\MarkProductionSelection;
+use App\PUB\Create\CreateManager;
+use App\PUB\Services\PubProductionChoices;
 use App\PUB\Create\Video\PdoVideoJobRepository;
 use App\PUB\Repos\PdoPubAssetRepository;
 use PDO;
@@ -21,7 +24,7 @@ use Throwable;
  *   - PATCH editable asset metadata / authorized ingredients
  *   - DELETE pre-dispatch assets
  *
- * Does NOT own production.
+ * * Delegates standalone YouTube thumbnail rendering to CREATE.
  *
  * REDO is a CREATE order and therefore goes through:
  *
@@ -52,7 +55,7 @@ final class PubAssetsEndpoint
 
             if ($method === 'GET') {
                 self::handleGet(
-                    $repo
+                    $repo, $pdo
                 );
 
                 return;
@@ -61,7 +64,7 @@ final class PubAssetsEndpoint
 
             if ($method === 'PATCH') {
                 self::handlePatch(
-                    $repo
+                    $repo, $pdo
                 );
 
                 return;
@@ -105,7 +108,7 @@ final class PubAssetsEndpoint
 
 
     private static function handleGet(
-        PdoPubAssetRepository $repo
+        PdoPubAssetRepository $repo, PDO $pdo
     ): void {
         /*
          * SINGLE ASSET EDITOR LOAD.
@@ -163,6 +166,23 @@ final class PubAssetsEndpoint
                     ]
                     : [];
 
+            $choices = new PubProductionChoices($pdo, dirname(__DIR__, 3));
+            $production = match ($asset['asset_type']) {
+                'pin_idea_palette' => [
+                    'swatches' => array_column($ingredients['palette_colors'] ?? [], 'color_hex6'),
+                    'swatch_options' => $choices->savedSwatches((int)$asset['source_id'],
+                        (int)($ingredients['source']['photo_library_id'] ?? 0),
+                        (int)($ingredients['mark_order']['source_item_id'] ?? 0)),
+                ],
+                'youtube_video' => [
+                    'thumbnail' => array_intersect_key($ingredients['thumbnail'] ?? [],
+                        ['photo_library_id' => true, 'headline' => true, 'text_color' => true]),
+                    'cover_headline' => $ingredients['cover']['title'] ?? '',
+                    'thumbnail_photos' => $choices->thumbnailOptions((int)$asset['source_id']),
+                ],
+                default => [],
+            };
+
 
             self::sendJson(
                 200,
@@ -172,6 +192,7 @@ final class PubAssetsEndpoint
 
                     'asset' =>
                         $asset,
+                    'production' => $production,
 
                     'ingredient_values' =>
                         self::editableIngredientValues(
@@ -315,7 +336,7 @@ final class PubAssetsEndpoint
 
 
     private static function handlePatch(
-        PdoPubAssetRepository $repo
+        PdoPubAssetRepository $repo, PDO $pdo
     ): void {
         $body =
             self::requestJson();
@@ -347,6 +368,16 @@ final class PubAssetsEndpoint
             throw new RuntimeException(
                 'PUB asset not found.'
             );
+        }
+
+        if (array_key_exists('thumbnail_override', $body)) {
+            if (!is_array($body['thumbnail_override']) || count($body) !== 2) {
+                throw new RuntimeException('Submit thumbnail changes separately from video and marketing edits.');
+            }
+            $updated = (new CreateManager($pdo, dirname(__DIR__, 3)))
+                ->updateYouTubeThumbnail($pubAssetId, $body['thumbnail_override']);
+            self::sendJson(200, ['ok' => true, 'asset' => $updated]);
+            return;
         }
 
 
@@ -465,6 +496,20 @@ final class PubAssetsEndpoint
                 );
         }
 
+
+        if (array_key_exists('palette_hexes', $body)) {
+            if ($asset['asset_type'] !== 'pin_idea_palette') {
+                throw new RuntimeException('Only palette Pins accept swatch selections.');
+            }
+            $ingredients = $repo->getOrder($pubAssetId)['ingredients'] ?? [];
+            $available = (new PubProductionChoices($pdo, dirname(__DIR__, 3)))->savedSwatches(
+                (int)$asset['source_id'], (int)($ingredients['source']['photo_library_id'] ?? 0),
+                (int)($ingredients['mark_order']['source_item_id'] ?? 0)
+            );
+            $changes['ingredient_changes']['palette_colors'] = PubProductionChoices::paletteIngredients(
+                MarkProductionSelection::swatches($body['palette_hexes'], $available)
+            );
+        }
 
         if ($changes === []) {
             throw new RuntimeException(

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_FOLDER } from "@helpers/config";
+import { withSourceParam } from "@helpers/sourceParam";
 import { useAppState } from "@context/AppStateContext";
 import KickerDropdown from "@components/KickerDropdown";
 import { isAdmin } from "@helpers/authHelper";
@@ -1021,7 +1022,7 @@ const activeBrandCodes = useMemo(() => {
               </button>
             )}
             {!isMobile && adminMode && (
-              <button className="myp-clear-btn" type="button" onClick={() => window.location.assign("/saved-palettes")}>
+              <button className="myp-clear-btn" type="button" onClick={() => window.location.assign(withSourceParam("/saved-palettes"))}>
                 Saved Palettes
               </button>
             )}
@@ -1066,7 +1067,7 @@ const activeBrandCodes = useMemo(() => {
                 aria-expanded={headerMenuOpen} onClick={() => setHeaderMenuOpen(v => !v)}>⋯</button>
               {headerMenuOpen && <div className="myp-mobile-menu">
                 {!isPaletteEmpty && <button type="button" onClick={() => { setHeaderMenuOpen(false); handleClear(); }}>Clear Palette</button>}
-                {adminMode && <button type="button" onClick={() => window.location.assign("/saved-palettes")}>Saved Palettes</button>}
+                {adminMode && <button type="button" onClick={() => window.location.assign(withSourceParam("/saved-palettes"))}>Saved Palettes</button>}
                 {adminMode && !isPaletteEmpty && <button type="button" onClick={() => { setHeaderMenuOpen(false); openSaveModal(); }}>Save Palette</button>}
                 {adminMode && <button type="button" onClick={() => { setHeaderMenuOpen(false); setShowHueWheel(v => !v); }}>{showHueWheel ? "Hide Hue Wheel" : "Hue Wheel"}</button>}
               </div>}

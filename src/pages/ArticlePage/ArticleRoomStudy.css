@@ -52,24 +52,16 @@
 }
 
 .cf-article-room__figure img {
-  display: block;
-  width: 100%;
-  height: auto;
   max-height: 670px;
-  object-fit: contain;
-  object-position: center;
 }
 
-/* Avoid contain letterboxing: the caption starts at the photo's true left edge. */
 .cf-article-room__figure--portrait img {
   max-height: none;
-  object-fit: initial;
 }
 
 .cf-article-room__image-missing { min-height: 280px; background: #e7e4dc; }
 
 .cf-article-room__caption {
-  margin-top: 12px;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;

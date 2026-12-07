@@ -1,9 +1,6 @@
 import { createContext, useMemo } from "react";
-import { getCurrentSourceParam } from "@helpers/sourceParam";
+import { ANA_SESSION_KEY, getCurrentSourceParam, getJourneyReferrer } from "@helpers/sourceParam";
 import { ensureViewerId } from "../lib/viewer";
-
-const ANA_SESSION_KEY = "ana_session_id";
-const ANA_REFERRER_KEY = "ana_referrer";
 
 export const ANAContext = createContext({
   rex: null,
@@ -56,25 +53,6 @@ function resolveSource() {
   return getCurrentSourceParam() || null;
 }
 
-function resolveReferrer() {
-  if (typeof window === "undefined") return null;
-
-  try {
-    const existing = sessionStorage.getItem(ANA_REFERRER_KEY);
-    if (existing !== null) {
-      return existing || null;
-    }
-
-    const referrer = String(document.referrer || "").trim();
-
-    sessionStorage.setItem(ANA_REFERRER_KEY, referrer);
-
-    return referrer || null;
-  } catch {
-    return String(document.referrer || "").trim() || null;
-  }
-}
-
 export default function ANAProvider({
   rex = null,
   viewerId = null,
@@ -83,7 +61,7 @@ export default function ANAProvider({
   const resolvedViewerId = resolveViewerId(viewerId);
   const src = resolveSource();
   const sessionId = resolveSessionId();
-  const referrer = resolveReferrer();
+  const referrer = getJourneyReferrer() || null;
 
   const value = useMemo(
     () => ({

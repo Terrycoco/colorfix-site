@@ -22,12 +22,13 @@ foreach(['1','true','YES'] as $value){$_COOKIE=['cf_internal_viewer'=>$value];ow
 ownCheck($authChecks===0,'Existing exclusion flag needs no auth lookup');
 $test=new ANAEvent(eventKey:'visit',isTest:true,resourceType:'page',path:'/picker');
 $id=$service->record($test);
-ownCheck($id>0 && (int)$pdo->query('SELECT is_test FROM analytics_events WHERE id='.$id)->fetchColumn()===1,'Explicit Test Mode still records marked devices');
+ownCheck($id===0,'Test flag cannot override marked-device exclusion');
+$_COOKIE=[];ownCheck($service->record($test)>0,'Unmarked test client still records');
 $_COOKIE=['cf_internal_viewer'=>'0'];ownCheck($service->record($event)>0,'False exclusion flag does not suppress visitor');
 $_COOKIE=[AdminSession::COOKIE=>'fixture-cookie'];$verified=false;
 ownCheck($service->record($event)>0,'Unverified session cookie does not identify an admin');
 $verified=true;ownCheck($service->record($event)===0,'Verified admin excludes initial event before local storage is marked');
-$prior=$authChecks;ownCheck($service->record($test)>0 && $authChecks===$prior,'Test Mode remains independent of admin check');
+$prior=$authChecks;ownCheck($service->record($test)===0 && $authChecks===$prior+1,'Test flag cannot bypass verified-admin exclusion');
 $_COOKIE=['cf_internal_viewer'=>'1'];$_SERVER['HTTP_USER_AGENT']='Googlebot';ownCheck($service->record($test)===0,'Crawler policy still applies to test events');
 ownCheck($pdo->query('SELECT * FROM analytics_events WHERE id=1')->fetch(PDO::FETCH_ASSOC)===$historical,'Historical events unchanged');
 echo "PASS: $checks own-device exclusion, initial-session race, test-mode and history checks\n";

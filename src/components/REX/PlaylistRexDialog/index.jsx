@@ -15,6 +15,7 @@ import {
 import {
   API_FOLDER,
 } from "@helpers/config";
+import { sharePageUrl } from "@helpers/sourceParam";
 
 import "./PlaylistRexDialog.css";
 
@@ -375,7 +376,7 @@ export default function PlaylistRexDialog({
       await navigator
         .clipboard
         .writeText(
-          url
+          sharePageUrl(url, experienceKey === "client" ? "client" : "share")
         );
 
       setCopiedKey(

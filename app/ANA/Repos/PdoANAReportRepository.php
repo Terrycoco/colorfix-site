@@ -233,6 +233,23 @@ final class PdoANAReportRepository implements ANAReportRepositoryInterface
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
+    public function listClickpath(int $eventId): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT e.id, e.created_at, e.event_key, e.resource_type, e.resource_id,
+                    e.path, e.source_key, e.is_test, e.resolver_key, e.experience_key,
+                    p.title AS page_title, e.payload_json
+             FROM analytics_events anchor
+             JOIN analytics_events e ON e.session_id = anchor.session_id
+             LEFT JOIN ana_pages p ON e.resource_type = 'page' AND p.id = e.resource_id
+             WHERE anchor.id = :event_id AND TRIM(anchor.session_id) <> ''
+             ORDER BY e.created_at, e.id"
+        );
+        $stmt->execute([':event_id' => $eventId]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function deleteEventById(int $id): bool
     {
         if ($id <= 0) {

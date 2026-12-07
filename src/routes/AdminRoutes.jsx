@@ -26,6 +26,7 @@ const AdminColorEditPage = lazy(() => import('@pages/AdminColorEditPage'));
 const SearchPresetPage = lazy(() => import('@pages/SearchPresetPage'));
 const SQLPage = lazy(() => import('@pages/SQLPage'));
 const ItemEditPage = lazy(() => import('@pages/ItemEditPage'));
+const AdminHomeLayoutPage = lazy(() => import('@pages/AdminHomeLayoutPage'));
 const FilterEditPage = lazy(() => import('@pages/FilterEditPage'));
 const FriendsEnterPage = lazy(() => import('@pages/FriendsEnterPage'));
 const MissingChipsPage = lazy(() => import('@pages/MissingChipsPage'));
@@ -125,6 +126,7 @@ export default function AdminRoutes() {
         <Route path="search-presets" element={renderWithSuspense(SearchPresetPage, 'Loading presets...')} />
         <Route path="sql" element={renderWithSuspense(SQLPage, 'Loading SQL tools...')} />
         <Route path="items" element={renderWithSuspense(ItemEditPage, 'Loading items...')} />
+        <Route path="home-layout" element={renderWithSuspense(AdminHomeLayoutPage, 'Loading homepage tiles…')} />
         <Route path="filters" element={renderWithSuspense(FilterEditPage, 'Loading filters...')} />
         <Route path="friends" element={renderWithSuspense(FriendsEnterPage, 'Loading friends...')} />
         <Route path="missing-chips" element={renderWithSuspense(MissingChipsPage, 'Loading missing chips...')} />

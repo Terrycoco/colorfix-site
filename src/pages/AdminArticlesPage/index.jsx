@@ -1,5 +1,6 @@
 import PhotoPreviewImage from "@components/PhotoPreview/PhotoPreviewImage";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { API_FOLDER } from "@helpers/config";
 import { buildImageUrl } from "@helpers/assetImage";
 import PhotoPickerModal from "@components/PhotoPickerModal";
@@ -7,18 +8,21 @@ import PhotoEditorialDialog from "@components/PhotoEditorialDialog";
 import PlaylistDropdown from "@components/PlaylistDropdown";
 import {
   AdminMasterDetail, AdminListPane, AdminObjectList, AdminObjectListItem,
-  AdminDetailPane, AdminPanel, AdminButton, AdminNotice, AdminDialog,
+  AdminDetailPane, AdminPanel, AdminButton, AdminNotice, AdminDialog, AdminFullScreenOverlay,
 } from "@components/AdminLayout";
 import "./admin-articles.css";
 
 const DRAFT_FROM_PLAYLIST_URL = `${API_FOLDER}/v2/admin/articles/draft-from-playlist.php`;
 const LIST_URL = `${API_FOLDER}/v2/admin/articles/list.php`;
 const GET_URL = `${API_FOLDER}/v2/admin/articles/get.php`;
+const AI_IMPORT_URL = `${API_FOLDER}/v2/admin/articles/ai-import.php`;
 const AI_EXPORT_URL = `${API_FOLDER}/v2/admin/articles/ai-export.php`;
+const PREVIEW_URL = `${API_FOLDER}/v2/admin/articles/preview.php`;
 const SOURCE_PLAYLIST_URL = `${API_FOLDER}/v2/admin/articles/source-playlist.php`;
 const SAVE_URL = `${API_FOLDER}/v2/admin/articles/save.php`;
 const DELETE_URL = `${API_FOLDER}/v2/admin/articles/delete.php`;
 const CTA_PAGES_LIST_URL = `${API_FOLDER}/v2/admin/cta-groups/list.php`;
+const ArticleContent = lazy(() => import("@pages/ArticlePage").then(({ ArticleContent }) => ({ default: ArticleContent })));
 
 const emptyArticle = {
   id: null,
@@ -41,60 +45,16 @@ const emptyArticle = {
   sections: [],
 };
 
-/** AI returns the same article.json produced by Export for AI. Import prose only.
- * Never accept AI-supplied section identities, images, palettes, ordering, CTAs or status. */
-function mergeAiEditorial(current, imported) {
-  if (!imported || typeof imported !== "object" || Array.isArray(imported)) {
-    throw new Error("Expected an article.json object.");
-  }
-  if (Number(imported.id) !== Number(current.id)) {
-    throw new Error(`Wrong article: this editor is #${current.id}, but the file is #${imported.id}.`);
-  }
-  if (!Array.isArray(imported.sections) || !Array.isArray(current.sections)) {
-    throw new Error("The import must contain the full sections array.");
-  }
-  const existing = new Map(current.sections.map((s) => [Number(s.id), s]));
-  if (existing.size !== current.sections.length || imported.sections.length !== current.sections.length) {
-    throw new Error("Section count differs. Re-export the current draft before requesting edits.");
-  }
-  const incoming = new Map();
-  for (const section of imported.sections) {
-    const id = Number(section?.id);
-    if (!Number.isSafeInteger(id) || id <= 0 || incoming.has(id) || !existing.has(id)) {
-      throw new Error(`Unexpected or duplicate section ID: ${section?.id ?? "missing"}.`);
-    }
-    const original = existing.get(id);
-    if (section.kind !== original.kind ||
-        Number(section.asset_id || 0) !== Number(original.asset_id || 0) ||
-        Number(section.palette_id || 0) !== Number(original.palette_id || 0)) {
-      throw new Error(`Section #${id} changed kind, photo, or palette. Import rejected.`);
-    }
-    for (const key of ["heading", "body", "caption"]) {
-      if (!(key in section) || (section[key] !== null && typeof section[key] !== "string")) {
-        throw new Error(`Section #${id} has an invalid ${key} field.`);
-      }
-    }
-    incoming.set(id, section);
-  }
-  for (const field of ["title", "dek", "meta_description"]) {
-    if (typeof imported[field] !== "string") throw new Error(`Invalid ${field} field.`);
-  }
-  if (!imported.title.trim()) throw new Error("Import title cannot be empty.");
-  return {
-    ...current,
-    title: imported.title,
-    dek: imported.dek,
-    meta_description: imported.meta_description,
-    sections: current.sections.map((original) => {
-      const edited = incoming.get(Number(original.id));
-      return {
-        ...original,
-        heading: edited.heading ?? "",
-        body: edited.body ?? "",
-        caption: edited.caption ?? "",
-      };
-    }),
-  };
+async function requestAiImport(action, articleId, document, revision) {
+  const response = await fetch(AI_IMPORT_URL, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, article_id: articleId, document, revision }),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.error || "AI import failed.");
+  return result;
 }
 
 const sectionKindOptions = [
@@ -158,6 +118,7 @@ function slugify(value = "") {
 }
 
 export default function AdminArticlesPage() {
+  const navigate = useNavigate();
   const [articles, setArticles] = useState([]);
   const [searchText, setSearchText] = useState("");
   const [form, setForm] = useState(emptyArticle);
@@ -170,6 +131,8 @@ export default function AdminArticlesPage() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [markExportMode, setMarkExportMode] = useState("full");
+  const [editorialExportMode, setEditorialExportMode] = useState("full");
   const [deleting, setDeleting] = useState(false);
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
@@ -179,6 +142,11 @@ export default function AdminArticlesPage() {
   const savedSnapshotRef = useRef(JSON.stringify(emptyArticle));
   const savedSourceRef = useRef(null);
   const aiImportFileRef = useRef(null);
+  const [aiImport, setAiImport] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const previewRequest = useRef(null);
+  const activeEditorRef = useRef(null);
+  activeEditorRef.current = { form, sourcePlaylistId };
 
   function confirmDiscard() {
     return (JSON.stringify(form) === savedSnapshotRef.current && sourcePlaylistId === savedSourceRef.current)
@@ -197,6 +165,7 @@ export default function AdminArticlesPage() {
   useEffect(() => {
     loadArticles();
     loadCtaPages();
+    return () => previewRequest.current?.abort();
   }, []);
 
   async function loadArticles() {
@@ -273,6 +242,7 @@ export default function AdminArticlesPage() {
         throw new Error(associationResult?.error || "Could not load source playlist association.");
       }
       const playlistId = associationResult.playlist_id ? String(associationResult.playlist_id) : "";
+      setAiImport(null);
       savedSnapshotRef.current = JSON.stringify(nextForm);
       savedSourceRef.current = playlistId;
       setForm(nextForm);
@@ -285,6 +255,7 @@ export default function AdminArticlesPage() {
   function handleNewArticle() {
     if (!confirmDiscard()) return;
     const nextForm = { ...emptyArticle, tagsText: "" };
+    setAiImport(null);
     savedSnapshotRef.current = JSON.stringify(nextForm);
     setForm(nextForm);
     savedSourceRef.current = "";
@@ -389,6 +360,7 @@ export default function AdminArticlesPage() {
         savedSnapshotRef.current = JSON.stringify({ ...emptyArticle, tagsText: "" });
         savedSourceRef.current = "";
       }
+      setAiImport(null);
       setForm(next);
       setSourcePlaylistId(String(selectedPlaylistId));
       setShowEditor(true);
@@ -436,39 +408,104 @@ export default function AdminArticlesPage() {
       setError("AI import is available only for a saved draft.");
       return;
     }
-    if (JSON.stringify(form) !== savedSnapshotRef.current) {
+    if ((!aiImport && JSON.stringify(form) !== savedSnapshotRef.current) || sourcePlaylistId !== savedSourceRef.current) {
       setError("Save or discard your current edits before importing AI copy.");
       return;
     }
+    setSaving(true);
     try {
       if (file.size > 1024 * 1024) throw new Error("article.json is unexpectedly large (over 1 MB).");
       const imported = JSON.parse(await file.text());
-      const merged = mergeAiEditorial(form, imported);
-      const fieldsChanged = ["title", "dek", "meta_description"].filter(
-        (field) => merged[field] !== form[field]
-      ).length;
-      const sectionsChanged = merged.sections.filter((section, i) =>
-        ["heading", "body", "caption"].some((field) =>
-          section[field] !== form.sections[i][field]
-        )
-      ).length;
-      if (!fieldsChanged && !sectionsChanged) {
+      if (editorialExportMode === "gaps_only" && imported?.export_mode !== "gaps_only") {
+        throw new Error("The response is missing its Gaps Only mode. Use the article.json returned from the Gaps Only package.");
+      }
+      const { preview } = await requestAiImport("preview", form.id, imported);
+      if (activeEditorRef.current.form !== form || activeEditorRef.current.sourcePlaylistId !== sourcePlaylistId) return;
+      const { fields, sections, changes, revision } = preview;
+      if (!aiImport && !Object.values(changes).some(Boolean)) {
         setStatus("The imported article contains no editorial changes.");
         return;
       }
+      const sectionSummary = `${changes.added} added, ${changes.removed} removed, ${changes.edited} edited, ${changes.moved} reordered`;
       if (!window.confirm(
-        `Import AI edits for article #${form.id}?\n\n${fieldsChanged} article fields and ${sectionsChanged} sections differ.\n\n` +
-        "This changes only the editor draft, not the database. Review the copy and click Save when ready."
+        `Load AI edits for article #${form.id}?\n\nArticle fields edited: ${changes.fields}\nSections: ${sectionSummary}\n\n` +
+        (aiImport ? "This replaces the unsaved editorial copy in your editor. " : "") +
+        "You can review and refine the edits in this editor. Click Save to update the draft."
       )) return;
-      setForm(merged);
-      setStatus(`AI edits loaded: ${fieldsChanged} article fields, ${sectionsChanged} sections. Review and Save to persist.`);
+      setAiImport({
+        revision,
+        exportMode: preview.export_mode,
+        sourceRevision: preview.source_revision,
+        headingLevels: Object.fromEntries(sections.filter((section) => section.id).map((section) => [section.id, section.heading_level ?? null])),
+      });
+      const existing = new Map(form.sections.map((section) => [Number(section.id), section]));
+      setForm({
+        ...form,
+        title: fields.title,
+        dek: fields.dek ?? "",
+        meta_description: fields.meta_description ?? "",
+        ...(Object.hasOwn(fields, "kicker") ? { kicker: fields.kicker ?? "" } : {}),
+        sections: sections.map((section) => {
+          const prior = existing.get(section.id);
+          return {
+            ...normalizeSectionForEditor({ ...prior, ...section, caption: prior?.caption ?? section.caption }),
+            kind: section.kind,
+          };
+        }),
+      });
+      setStatus(`AI edits loaded. Sections: ${sectionSummary}. Review and Save to update the draft.`);
     } catch (err) {
       setError(err instanceof SyntaxError ? "Invalid JSON. Select the revised article.json file." : (err?.message || "Import failed."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function closePreview() {
+    previewRequest.current?.abort();
+    setPreview(null);
+  }
+
+  async function openPreview() {
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setPreview({ loading: true });
+    try {
+      const sections = orderedSections(form);
+      const draft = buildPayload(form, sections);
+      const savedSections = new Map(JSON.parse(savedSnapshotRef.current).sections.map((section) => [
+        section.editor_key, section,
+      ]));
+      draft.sections.forEach((section, index) => {
+        const current = sections[index];
+        const savedCaption = savedSections.get(current.editor_key)?.caption || "";
+        if (kindUsesImage(section.kind) && (current.caption || "") !== savedCaption) {
+          section.caption = current.caption || "";
+        } else {
+          delete section.caption;
+        }
+      });
+      draft.source_playlist_id = sourcePlaylistId ? Number(sourcePlaylistId) : null;
+      const response = await fetch(PREVIEW_URL, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+        signal: controller.signal,
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok || !data.item) {
+        throw new Error(data?.error || "Unable to build the article preview.");
+      }
+      if (!controller.signal.aborted) setPreview({ item: data.item });
+    } catch (error) {
+      if (!controller.signal.aborted) setPreview({ error: error.message || "Unable to build the article preview." });
     }
   }
 
   async function handlePublication() {
-    if (!form.id || saving) return;
+    if (!form.id || saving || aiImport) return;
     setSaving(true);
     setError("");
     try {
@@ -489,7 +526,8 @@ export default function AdminArticlesPage() {
     finally { setSaving(false); }
   }
 
-  async function handleSave() {
+  async function handleSave(toMark = false) {
+    if (saving) return;
     setStatus("");
     setError("");
     if (!form.title.trim()) {
@@ -503,23 +541,55 @@ export default function AdminArticlesPage() {
     setSaving(true);
     try {
       const payload = buildPayload(form);
-      payload.source_playlist_id = sourcePlaylistId ? Number(sourcePlaylistId) : null;
-      const res = await fetch(SAVE_URL, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const text = await res.text();
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
-      const data = JSON.parse(text);
-      if (!data?.ok) throw new Error(data?.error || "Save failed");
-      const newId = data.article_id || form.id;
-      setStatus("Article saved.");
-      if (newId) {
-        await loadArticles();
-        await loadArticle(newId, true);
+      let savedId;
+      if (aiImport) {
+        const saved = JSON.parse(savedSnapshotRef.current);
+        const allowed = new Set(["title", "dek", "meta_description", "sections"]);
+        const gaps = aiImport.exportMode === "gaps_only";
+        if (gaps) allowed.add("kicker");
+        if (sourcePlaylistId !== savedSourceRef.current ||
+            Object.keys(saved).some((key) => !allowed.has(key) && JSON.stringify(form[key]) !== JSON.stringify(saved[key]))) {
+          throw new Error("Restore the article settings you changed, then save the imported editorial edits first.");
+        }
+        const sections = orderedSections(form).map((section) => ({
+          ...(section.id && Number.isSafeInteger(Number(section.id)) ? { id: Number(section.id) } : {}),
+          kind: section.kind,
+          heading: section.heading || null,
+          heading_level: gaps && section.id && section.heading_level === "h2" && aiImport.headingLevels[section.id] === null
+            ? null : section.heading_level || null,
+          body: section.body || null,
+          asset_id: section.asset_id || null,
+          palette_id: section.palette_id || null,
+        }));
+        const result = await requestAiImport("save", form.id, {
+          id: form.id, title: form.title, dek: form.dek, meta_description: form.meta_description, sections,
+          ...(gaps ? {
+            export_mode: aiImport.exportMode, editorial_revision: aiImport.revision,
+            source_revision: aiImport.sourceRevision, kicker: form.kicker || null,
+          } : {}),
+        }, aiImport.revision);
+        savedId = result.article_id || form.id;
+        setStatus("Editorial changes saved to the draft.");
+      } else {
+        payload.source_playlist_id = sourcePlaylistId ? Number(sourcePlaylistId) : null;
+        const res = await fetch(SAVE_URL, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) throw new Error(data?.error || "Save failed.");
+        savedId = data.article_id || form.id;
+        setStatus("Article saved.");
       }
+      if (!savedId) throw new Error("The save did not return an article ID.");
+      if (toMark) {
+        navigate("/admin/mark", { state: { articleHandoff: { articleId: savedId, exportMode: markExportMode } } });
+        return;
+      }
+      await loadArticles();
+      await loadArticle(savedId, true);
     } catch (err) {
       setError(err?.message || "Save failed");
     } finally {
@@ -550,6 +620,7 @@ export default function AdminArticlesPage() {
       if (!data?.ok) throw new Error(data?.error || "Delete failed");
       setStatus("Article deleted.");
       const nextForm = { ...emptyArticle, tagsText: "" };
+      setAiImport(null);
       savedSnapshotRef.current = JSON.stringify(nextForm);
       savedSourceRef.current = "";
       setSourcePlaylistId("");
@@ -694,7 +765,18 @@ export default function AdminArticlesPage() {
     setPhotoPickerTarget(null);
   }
 
-  function buildPayload(article) {
+  function orderedSections(article) {
+    const sections = Array.isArray(article.sections) ? article.sections : [];
+    return sections.map((section, index) => ({ section, index, sort: Number(section.sort_order) }))
+      .sort((a, b) => {
+        if (Number.isNaN(a.sort)) return Number.isNaN(b.sort) ? a.index - b.index : 1;
+        if (Number.isNaN(b.sort)) return -1;
+        return a.sort - b.sort || a.index - b.index;
+      })
+      .map(({ section }) => section);
+  }
+
+  function buildPayload(article, sections = orderedSections(article)) {
     const tagsText = article.tagsText || "";
     const tagSlugs = tagsText
       .split(",")
@@ -724,24 +806,7 @@ export default function AdminArticlesPage() {
       cta_overrides: article.cta_overrides || "",
       featured: !!article.featured,
       tags,
-      sections: (() => {
-        const rawSections = Array.isArray(article.sections) ? article.sections : [];
-        const ordered = rawSections
-          .map((section, idx) => ({
-            idx,
-            sort: Number(section.sort_order),
-            section,
-          }))
-          .sort((a, b) => {
-            if (Number.isNaN(a.sort) && Number.isNaN(b.sort)) return a.idx - b.idx;
-            if (Number.isNaN(a.sort)) return 1;
-            if (Number.isNaN(b.sort)) return -1;
-            if (a.sort === b.sort) return a.idx - b.idx;
-            return a.sort - b.sort;
-          })
-          .map((entry) => entry.section);
-        return ordered;
-      })().map((section, idx) => {
+      sections: sections.map((section, idx) => {
         const kind = section.kind || "text";
         const sectionPayload = {
           sort_order: idx,
@@ -765,6 +830,25 @@ export default function AdminArticlesPage() {
     <div className="admin-articles">
       {error && <AdminNotice variant="danger">{error}</AdminNotice>}
       {status && <AdminNotice variant="success">{status}</AdminNotice>}
+      <input type="file" accept=".json,application/json" ref={aiImportFileRef} onChange={handleAiImport}
+        style={{ display: "none" }} aria-label="Select revised article.json" />
+      {preview && (
+        <AdminFullScreenOverlay modal className="admin-articles__preview" ariaLabel="Draft preview" onClose={closePreview}>
+          <div className="admin-articles__preview-toolbar">
+            <AdminButton type="button" variant="secondary" onClick={closePreview}>Back to editor</AdminButton>
+            <span>Draft preview</span>
+          </div>
+          <div className="admin-articles__preview-body">
+            {preview.error ? <p className="admin-articles__preview-status" role="alert">{preview.error}</p> : (
+              <Suspense fallback={<p className="admin-articles__preview-status" role="status">Loading preview…</p>}>
+                {preview.item
+                  ? <ArticleContent item={preview.item} adminPreview interactive={false} />
+                  : <p className="admin-articles__preview-status" role="status">Loading preview…</p>}
+              </Suspense>
+            )}
+          </div>
+        </AdminFullScreenOverlay>
+      )}
 
       <AdminDialog
         open={playlistDialogOpen}
@@ -863,14 +947,29 @@ export default function AdminArticlesPage() {
               <AdminButton type="button" variant="secondary" onClick={openPlaylistDialog}>Create From Playlist</AdminButton>
               {showEditor && <>
                  {/* <AdminButton type="button" variant="secondary" onClick={handleDuplicateCurrent}>Duplicate</AdminButton>
-            form.id &&*/} <AdminButton type="button" variant="secondary" onClick={() => window.open(`/articles/${form.id}?admin=1`, "_blank", "noopener,noreferrer")}>Preview</AdminButton>
-                {form.id && form.status === "draft" && <AdminButton type="button" variant="secondary" onClick={() => { window.location.href = `${AI_EXPORT_URL}?id=${encodeURIComponent(form.id)}`; }}>Export for AI</AdminButton>}
+            form.id &&*/} <AdminButton type="button" variant="secondary" onClick={openPreview}>Preview</AdminButton>
                 {form.id && form.status === "draft" && <>
-                  <input type="file" accept=".json,application/json" ref={aiImportFileRef} onChange={handleAiImport} style={{ display: "none" }} aria-label="Select revised article.json" />
-                  <AdminButton type="button" variant="secondary" disabled={saving} onClick={() => aiImportFileRef.current?.click()}>Import AI Copy</AdminButton>
+                  <select className="admin-field__control" aria-label="ARTICLES AI export mode" value={editorialExportMode}
+                    onChange={(event) => setEditorialExportMode(event.target.value)} disabled={saving}>
+                    <option value="full">Full</option>
+                    <option value="gaps_only">Gaps Only</option>
+                  </select>
+                  <AdminButton type="button" variant="secondary" disabled={saving}
+                    onClick={() => { window.location.href = `${AI_EXPORT_URL}?${new URLSearchParams({ id: form.id, mode: editorialExportMode })}`; }}>
+                    Export for AI
+                  </AdminButton>
                 </>}
-                <AdminButton type="button" onClick={handleSave} disabled={saving}>{saving ? "Saving…" : "Save"}</AdminButton>
-                <AdminButton type="button" disabled={!form.id || saving} onClick={handlePublication} title="Applies to the saved article. Save editorial changes first.">{form.status === "published" ? "Unpublish" : "Publish saved article"}</AdminButton>
+                {form.id && form.status === "draft" && (
+                  <AdminButton type="button" variant="secondary" disabled={saving} onClick={() => aiImportFileRef.current?.click()}>Import AI Copy</AdminButton>
+                )}
+                <AdminButton type="button" onClick={() => handleSave()} disabled={saving}>{saving ? "Saving…" : "Save"}</AdminButton>
+                <select className="admin-field__control" aria-label="MARK export mode" value={markExportMode}
+                  onChange={(event) => setMarkExportMode(event.target.value)} disabled={saving}>
+                  <option value="full">Full</option>
+                  <option value="gaps_only">Gaps Only</option>
+                </select>
+                <AdminButton type="button" variant="secondary" onClick={() => handleSave(true)} disabled={saving}>To MARK</AdminButton>
+                <AdminButton type="button" disabled={!form.id || saving || !!aiImport} onClick={handlePublication} title="Applies to the saved article. Save editorial changes first.">{form.status === "published" ? "Unpublish" : "Publish saved article"}</AdminButton>
                 <AdminButton type="button" variant="danger" onClick={handleDelete}
                   disabled={!form.id || form.status === "published" || deleting}>
                   {deleting ? "Deleting…" : "Delete"}
@@ -1219,7 +1318,7 @@ export default function AdminArticlesPage() {
                   >
                     Remove
                   </button>
-                  <button type="button" className="admin-articles__save-inline" onClick={handleSave}>
+                  <button type="button" className="admin-articles__save-inline" onClick={() => handleSave()}>
                     Save
                   </button>
                 </div>

@@ -230,6 +230,9 @@ final class VideoLayerBuilder
                     height:
                         $height,
 
+                    backgroundColor:
+                        $backgroundColor,
+
                     fps:
                         $fps,
 
@@ -348,6 +351,7 @@ final class VideoLayerBuilder
         int $sceneIndex,
         int $width,
         int $height,
+        string $backgroundColor,
         int $fps,
         int $totalFrames
     ): array {
@@ -468,6 +472,9 @@ final class VideoLayerBuilder
 
                     height:
                         $height,
+
+                    backgroundColor:
+                        $backgroundColor,
 
                     zBase:
                         $zBase,
@@ -637,6 +644,7 @@ final class VideoLayerBuilder
         int $endFrame,
         int $width,
         int $height,
+        string $backgroundColor,
         int $zBase,
         int $fps
     ): array {
@@ -728,6 +736,10 @@ final class VideoLayerBuilder
                     ),
 
                 style: [
+                    // Fade the photo and its letterbox together as one opaque frame.
+                    'backgroundColor' =>
+                        $backgroundColor,
+
                     'opacity' =>
                         $entry[
                             'base_opacity'

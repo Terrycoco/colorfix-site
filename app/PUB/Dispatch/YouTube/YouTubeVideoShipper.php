@@ -200,10 +200,7 @@ final class YouTubeVideoShipper implements
                 ]
             );
 
-        $description =
-            (string)$package[
-                'description'
-            ];
+        $description = \App\ANA\Services\ANASourceUrl::youtubeDescription((string)$package['description']);
 
         $privacyStatus =
             $this->config

@@ -1,3 +1,4 @@
+import headingTag from "./headingTag";
 import { buildImageUrl } from "@helpers/assetImage";
 import { editorialInline, editorialParagraphs } from "./ArticleText";
 import "./ArticleImageText.css";
@@ -12,12 +13,13 @@ export default function ArticleImageText({ section, floatSide = "right" }) {
   const body = editorialParagraphs(section.body);
   const side = floatSide === "left" ? "left" : "right";
 
+  const Heading = headingTag(section);
   return (
     <section className="cf-article-flow">
       <div className="cf-article-flow__inner">
-        {section.heading ? <h2 className="cf-article-flow__heading">{section.heading}</h2> : null}
+        {section.heading ? <Heading className="cf-article-flow__heading">{section.heading}</Heading> : null}
         <div className="cf-article-flow__content">
-          <figure className={`cf-article-flow__figure cf-article-flow__figure--${side}`}>
+          <figure className={`cf-article-photo cf-article-flow__figure cf-article-flow__figure--${side}`}>
             {src ? (
               <img
                 src={src}

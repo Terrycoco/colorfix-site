@@ -42,6 +42,14 @@ final class EventsEndpoint
 
     private static function handleGet(ANAReportService $service): void
     {
+        if (isset($_GET['clickpath_event_id'])) {
+            $id = filter_var($_GET['clickpath_event_id'], FILTER_VALIDATE_INT);
+            if (!$id || $id < 1) {
+                self::respond(['ok' => false, 'error' => 'A positive event ID is required'], 400);
+            }
+            self::respond(['ok' => true, 'items' => $service->listClickpath($id)]);
+        }
+
         $resourceType = trim((string)($_GET['resource_type'] ?? ''));
         $resourceId = (int)($_GET['resource_id'] ?? 0);
         $eventKey = trim((string)($_GET['event_key'] ?? ''));

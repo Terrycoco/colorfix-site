@@ -115,15 +115,16 @@ final class PdoRexReservationRepository implements RexReservationRepositoryInter
         return $row ? $this->rowToReservation($row) : null;
     }
 
-    public function findByAlias(string $alias): ?RexReservation
+    public function findByAlias(string $alias, bool $forUpdate = false): ?RexReservation
     {
+        $lock = $forUpdate && $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $stmt = $this->pdo->prepare(
             "SELECT r.*
                FROM rex_aliases a
                INNER JOIN rex_reservations r
                  ON r.id = a.reservation_id
               WHERE a.alias = :alias
-              LIMIT 1"
+              LIMIT 1{$lock}"
         );
 
         $stmt->execute([':alias' => trim($alias)]);
@@ -337,13 +338,14 @@ public function deleteByResource(
         );
     }
 
-    public function listAliases(int $reservationId): array
+    public function listAliases(int $reservationId, bool $forUpdate = false): array
     {
+        $lock = $forUpdate && $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $stmt = $this->pdo->prepare(
-            'SELECT *
+            "SELECT *
                FROM rex_aliases
               WHERE reservation_id = :reservation_id
-              ORDER BY alias ASC, id ASC'
+              ORDER BY alias ASC, id ASC{$lock}"
         );
 
         $stmt->execute([':reservation_id' => $reservationId]);

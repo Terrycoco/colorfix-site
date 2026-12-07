@@ -22,5 +22,7 @@ interface ANAReportRepositoryInterface
         ?string $targetUrl = null
     ): array;
 
+    public function listClickpath(int $eventId): array;
+
     public function deleteEventById(int $id): bool;
 }

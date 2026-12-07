@@ -77,6 +77,14 @@ const defaultFilters = {
   missing_tags: false,
 };
 
+// A palette restriction is only valid while the Saved palette type is selected.
+function normalizeLibraryFilters(filters) {
+  return {
+    ...filters,
+    palette_id: filters.source_type === "saved_palette_photo" ? filters.palette_id : "",
+  };
+}
+
 const buildClientGroupId = (clientId) => `client:${clientId}`;
 
 function isClientGroupId(value) {
@@ -179,14 +187,14 @@ export default function AdminPhotoLibraryPage() {
     }
     const params = new URLSearchParams(window.location.search);
     const q = params.get("q") || "";
-    const sourceType = params.get("source_type") || "";
     const paletteId = params.get("palette_id") || "";
+    const sourceType = params.get("source_type") || (paletteId ? "saved_palette_photo" : "");
     const sort = params.get("sort") || defaultFilters.sort;
     const includeInactive = params.get("include_inactive") === "1";
     const missingTags = params.get("missing_tags") === "1";
     const photoLibraryIds = params.get("photo_library_ids") || "";
     return {
-      filters: {
+      filters: normalizeLibraryFilters({
         ...defaultFilters,
         q,
         source_type: sourceType,
@@ -194,7 +202,7 @@ export default function AdminPhotoLibraryPage() {
         sort,
         include_inactive: includeInactive,
         missing_tags: missingTags,
-      },
+      }),
       searchInput: q,
       photoLibraryIds,
     };
@@ -490,7 +498,9 @@ export default function AdminPhotoLibraryPage() {
         if (filters.q) params.set("q", filters.q);
         if (photoLibraryIdsFilter) params.set("photo_library_ids", photoLibraryIdsFilter);
         if (filters.source_type) params.set("source_type", filters.source_type);
-        if (filters.palette_id) params.set("palette_id", filters.palette_id);
+        if (filters.source_type === "saved_palette_photo" && filters.palette_id) {
+          params.set("palette_id", filters.palette_id);
+        }
         if (filters.sort) params.set("sort", filters.sort);
         if (filters.include_inactive) params.set("include_inactive", "1");
         if (filters.missing_tags) params.set("missing_tags", "1");
@@ -998,15 +1008,22 @@ export default function AdminPhotoLibraryPage() {
     }
   }
 
-  useEffect(() => {
-    if (uploadForm.source_type === "saved_palette" && uploadForm.palette_id) {
-      setFilters((prev) => ({
-        ...prev,
-        source_type: "saved_palette_photo",
-        palette_id: uploadForm.palette_id,
-      }));
-    }
-  }, [uploadForm.source_type, uploadForm.palette_id]);
+  // Upload settings are independent of the library search filters.
+  const activeFilterCount = Number(Boolean(filters.source_type))
+    + Number(Boolean(filters.source_type === "saved_palette_photo" && filters.palette_id))
+    + Number(Boolean(filters.include_inactive))
+    + Number(Boolean(filters.missing_tags))
+    + Number(Boolean(photoLibraryIdsFilter))
+    + Number(Boolean(groupId && groupFilterMode === "group"));
+
+  function clearLibraryFilters() {
+    setFilters((prev) => ({ ...defaultFilters, q: prev.q }));
+    setPhotoLibraryIdsFilter("");
+    setGroupId("");
+    setGroupFilterMode("group");
+    setPageOffset(0);
+    setRefreshKey((prev) => prev + 1);
+  }
 
   const selectedPhoto = drafts.current[selectedId] || items.find((item) => item.photo_library_id === selectedId) || records.current[selectedId];
   const selectedDirty = Boolean(dirtyIds.has(selectedId) || replaceFiles[selectedId]);
@@ -1054,11 +1071,12 @@ export default function AdminPhotoLibraryPage() {
             <AdminButton type="button" onClick={() => toggleSection("upload")}>+ Upload</AdminButton>
           } toolbar={
             <div className="admin-photo-library__list-controls">
-              <form onSubmit={(event) => { event.preventDefault(); setPageOffset(0); setFilters((previous) => ({ ...previous, q: searchInput.trim() })); }}>
+              <form onSubmit={(event) => { event.preventDefault(); setPageOffset(0); setFilters((previous) => normalizeLibraryFilters({ ...previous, q: searchInput.trim() })); setRefreshKey((previous) => previous + 1); }}>
                 <AdminSearchField value={searchInput} onChange={setSearchInput} placeholder="Search tags, title, or #ID…" />
                 <AdminToolbar>
                   <AdminButton type="submit">Search</AdminButton>
-                  <AdminButton type="button" variant="secondary" aria-expanded={mobileFiltersOpen} onClick={() => setMobileFiltersOpen((open) => !open)}>Filters {mobileFiltersOpen ? "−" : "+"}</AdminButton>
+                  <AdminButton type="button" variant="secondary" aria-expanded={mobileFiltersOpen} onClick={() => setMobileFiltersOpen((open) => !open)}>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""} {mobileFiltersOpen ? "−" : "+"}</AdminButton>
+                  {activeFilterCount > 0 && <AdminButton type="button" variant="secondary" onClick={clearLibraryFilters}>Clear Filters</AdminButton>}
                 </AdminToolbar>
               </form>
               {mobileFiltersOpen && <div className="admin-photo-library__sidebar-filters">            <div className="admin-photo-library__filters-advanced-actions">
@@ -1121,7 +1139,11 @@ export default function AdminPhotoLibraryPage() {
               Type
               <select
                 value={filters.source_type}
-                onChange={(e) => setFilters((prev) => ({ ...prev, source_type: e.target.value }))}
+                onChange={(e) => {
+                  const sourceType = e.target.value;
+                  setPageOffset(0);
+                  setFilters((prev) => normalizeLibraryFilters({ ...prev, source_type: sourceType }));
+                }}
               >
                 <option value="">All</option>
                 <option value="saved_palette_photo">Saved palette</option>

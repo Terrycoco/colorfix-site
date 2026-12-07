@@ -62,6 +62,26 @@
 .cf-article-container *::before,
 .cf-article-container *::after { box-sizing: border-box; }
 
+.cf-article-photo {
+  display: flex;
+  flex-direction: column;
+  height: fit-content;
+  gap: 8px;
+}
+
+.cf-article-photo > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  object-position: top left;
+}
+
+.cf-article-photo > figcaption {
+  margin: 0;
+  text-align: left;
+}
+
 .cf-article-status {
   font-size: var(--cf-text-size);
   line-height: 1.6;

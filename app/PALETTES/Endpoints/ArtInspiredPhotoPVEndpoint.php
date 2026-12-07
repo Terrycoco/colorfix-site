@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace App\PALETTES\Endpoints;
 
 use App\PALETTES\Services\PaletteViewerAccessService;
+use App\ANA\Services\ANASourceUrl;
 use PDO;
 use OutOfBoundsException;
 use Throwable;
@@ -20,9 +21,7 @@ final class ArtInspiredPhotoPVEndpoint
             $photoId = filter_var($_GET['photo_library_id'] ?? null, FILTER_VALIDATE_INT);
             if (!$photoId || $photoId < 1) { http_response_code(400); return; }
             $item = (new PaletteViewerAccessService($pdo))->openForArtInspiredPhoto($photoId);
-            $url = $item['public_url'];
-            $src = (string)($_GET['src'] ?? '');
-            if ($src !== '' && strlen($src) <= 100) $url .= '?src=' . rawurlencode($src);
+            $url = ANASourceUrl::forward($item['public_url'], $_GET);
             header('Location: ' . $url, true, 302);
         } catch (OutOfBoundsException $e) {
             http_response_code(404); echo 'Art-inspired photograph unavailable.';

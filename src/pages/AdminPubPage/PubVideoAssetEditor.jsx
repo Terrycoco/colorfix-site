@@ -18,6 +18,7 @@ import PubVideoPlayer from "./PubVideoPlayer";
 import PubMusicEditor from "./PubMusicEditor";
 import FuzzySearchColorSelect from "@components/FuzzySearchColorSelect";
 import { API_FOLDER } from "@helpers/config";
+import { photoThumbUrl } from "@helpers/imageThumb";
 
 
 const REX_PLAYLIST_EXPERIENCES_URL =
@@ -49,6 +50,7 @@ const VIDEO_INGREDIENT_FIELDS = {
 
 export default function PubVideoAssetEditor({
   asset,
+  production,
   ingredientValues = {},
   ingredientBindings = null,
   saving = false,
@@ -146,6 +148,30 @@ export default function PubVideoAssetEditor({
   ] = useState(
     () => Date.now()
   );
+  const [thumbnailPhoto, setThumbnailPhoto] = useState("");
+  const [thumbnailHeadline, setThumbnailHeadline] = useState("");
+  const [thumbnailReceipt, setThumbnailReceipt] = useState(null);
+  const [thumbnailNote, setThumbnailNote] = useState("");
+  useEffect(() => {
+    setThumbnailPhoto(String(production?.thumbnail?.photo_library_id || ""));
+    setThumbnailHeadline(production?.thumbnail?.headline || production?.cover_headline || "");
+    setThumbnailReceipt(null);
+    setThumbnailNote("");
+  }, [production]);
+
+  async function saveThumbnail() {
+    setThumbnailNote("");
+    const result = await onSave?.({ thumbnail_override: {
+      photo_library_id: Number(thumbnailPhoto) || null, headline: thumbnailHeadline,
+      ...(thumbnailColorDraft !== thumbnailTextColor ? { text_color: normalizeThumbnailTextColor(thumbnailColorDraft) } : {}),
+    } });
+    if (!result?.thumbnail_url) {
+      setThumbnailNote("The thumbnail could not be saved.");
+      return;
+    }
+    setThumbnailReceipt(result);
+    setThumbnailNote("Thumbnail rendered and ready for review.");
+  }
 
 
   const assetType =
@@ -241,9 +267,7 @@ export default function PubVideoAssetEditor({
 
   const thumbnailTextColor =
     normalizeThumbnailTextColor(
-      insideValues
-        ?.cover
-        ?.text_color
+      production?.thumbnail?.text_color || insideValues?.cover?.text_color
     );
 
   const [thumbnailColorDraft, setThumbnailColorDraft] = useState("#FFFFFF");
@@ -325,7 +349,7 @@ export default function PubVideoAssetEditor({
       editable
     );
 
-    setThumbnailColorDraft(normalizeThumbnailTextColor(editable?.cover?.text_color));
+    setThumbnailColorDraft(normalizeThumbnailTextColor(production?.thumbnail?.text_color || editable?.cover?.text_color));
 
     setOriginalInsideValues(
       cloneValue(
@@ -545,7 +569,7 @@ export default function PubVideoAssetEditor({
 
   const isApproved =
     Number(
-      asset?.approved ||
+      thumbnailReceipt?.approved ?? asset?.approved ??
       0
     ) === 1;
 
@@ -1029,8 +1053,8 @@ function appendDescriptionLink(
             <AdminPanel title="Thumbnail">
               <AdminEditorImage
                 src={
-                  asset.thumbnail_url
-                    ? versionedPreviewUrl(asset.thumbnail_url, previewVersion)
+                  (thumbnailReceipt?.thumbnail_url || asset.thumbnail_url)
+                    ? versionedPreviewUrl(thumbnailReceipt?.thumbnail_url || asset.thumbnail_url, previewVersion)
                     : ""
                 }
                 alt="Video thumbnail"
@@ -1070,6 +1094,44 @@ function appendDescriptionLink(
             />
           </AdminField>
 
+          {isYouTubeVideo && (
+            <AdminPanel title="YouTube Thumbnail">
+              <AdminField label="Thumbnail photograph">
+                <select className="admin-field__control" value={thumbnailPhoto} disabled={editorLocked}
+                  onChange={event => setThumbnailPhoto(event.target.value)}>
+                  <option value="">Use playlist cover</option>
+                  {production?.thumbnail_photos?.map(photo => (
+                    <option key={photo.photo_library_id} value={photo.photo_library_id}>
+                      {photo.title} · #{photo.photo_library_id}
+                    </option>
+                  ))}
+                </select>
+              </AdminField>
+              {thumbnailPhoto && <AdminEditorImage
+                src={photoThumbUrl(thumbnailPhoto, 320, 80, "", "original")}
+                alt="Selected thumbnail photograph" variant="thumbnail" />}
+              <AdminField label="Thumbnail headline">
+                <input className="admin-field__control" value={thumbnailHeadline} maxLength={120}
+                  disabled={editorLocked} onChange={event => setThumbnailHeadline(event.target.value)} />
+              </AdminField>
+              <AdminField label="Thumbnail text color">
+                <FuzzySearchColorSelect value={thumbnailTextColorPickerValue} compact autoFocus={false}
+                  preventAutoFocus showLabel={false} mobileBreakpoint={0}
+                  onSelect={color => setThumbnailColorDraft(normalizeThumbnailTextColor(
+                    color ? colorObjectToHex(color) : DEFAULT_YOUTUBE_THUMBNAIL_TEXT_COLOR
+                  ))} />
+              </AdminField>
+              <AdminField label="Thumbnail text color hex">
+                <input className="admin-field__control" type="text" aria-label="Thumbnail text color hex"
+                  value={thumbnailColorDraft} maxLength={7} disabled={editorLocked}
+                  onChange={event => setThumbnailColorDraft(event.target.value.toUpperCase())} />
+              </AdminField>
+              <AdminButton type="button" variant="secondary" disabled={editorLocked || !asset.thumbnail_url
+                || !/^#?[0-9A-F]{6}$/.test(thumbnailColorDraft)
+                || (thumbnailPhoto && !thumbnailHeadline.trim())} onClick={saveThumbnail}>Render Thumbnail</AdminButton>
+              {thumbnailNote && <AdminNotice>{thumbnailNote}</AdminNotice>}
+            </AdminPanel>
+          )}
           {isYouTubeVideo ? (
             <AdminToolbar compact>
               <AdminButton
@@ -1174,66 +1236,6 @@ function appendDescriptionLink(
                 <AdminMetaText>Playlist #{sourcePlaylistId}</AdminMetaText>
               ) : null}
             </AdminToolbar>
-          ) : null}
-
-          {isYouTubeVideo ? (
-            <AdminPanel
-              title="Thumbnail Text Color"
-              meta="Default is white. Choosing another color changes the thumbnail itself and requires REDO."
-            >
-              <FuzzySearchColorSelect
-                value={thumbnailTextColorPickerValue}
-                compact
-                autoFocus={false}
-                preventAutoFocus
-                showLabel={false}
-                mobileBreakpoint={0}
-                onSelect={(color) => {
-                  const nextColor = color
-                    ? colorObjectToHex(color)
-                    : DEFAULT_YOUTUBE_THUMBNAIL_TEXT_COLOR;
-                  const normalized = normalizeThumbnailTextColor(nextColor);
-                  setThumbnailColorDraft(normalized);
-                  setInsideValues((current) => ({
-                    ...current,
-                    cover: {
-                      ...(current?.cover || {}),
-                      text_color: normalized,
-                    },
-                  }));
-                  setSuccessMessage("");
-                  setActionError("");
-                }}
-              />
-              <AdminField label="Or enter a hex color">
-                <input
-                  className="admin-field__control"
-                  type="text"
-                  aria-label="Thumbnail text color hex"
-                  value={thumbnailColorDraft}
-                  maxLength={7}
-                  disabled={editorLocked}
-                  onChange={(event) => {
-                    const draft = event.target.value.toUpperCase();
-                    setThumbnailColorDraft(draft);
-                    if (/^#?[0-9A-F]{6}$/.test(draft)) {
-                      setInsideValues((current) => ({
-                        ...current,
-                        cover: {
-                          ...(current?.cover || {}),
-                          text_color: normalizeThumbnailTextColor(draft),
-                        },
-                      }));
-                    }
-                    setSuccessMessage("");
-                    setActionError("");
-                  }}
-                  onBlur={() => {
-                    setThumbnailColorDraft(thumbnailTextColor);
-                  }}
-                />
-              </AdminField>
-            </AdminPanel>
           ) : null}
 
           {ingredientFields.map((field) => (

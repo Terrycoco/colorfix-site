@@ -10,6 +10,7 @@ use App\PLAYLISTS\Repos\PdoPlaylistRepository;
 use App\Repos\PdoCtaRepository;
 use App\Repos\PdoPlaylistInstanceRepository;
 use App\REX\Repos\PdoRexReservationRepository;
+use InvalidArgumentException;
 use PDO;
 
 /** Builds the public article response. API endpoints only dispatch and respond. */
@@ -27,13 +28,49 @@ class PublicArticleService
             return ['status' => 403, 'error' => 'Not published'];
         }
 
-        $sections = $repo->listSections($id);
-        $tags = $repo->getArticleTags($id);
+        return ['status' => 200, 'item' => $this->assemble(
+            $article, $repo->listSections($id), $repo->getArticleTags($id)
+        )];
+    }
+
+    /** Render the authorized editor's working copy using the same read-only hydration. */
+    public function preview(array $draft): array
+    {
+        $sections = $draft['sections'] ?? null;
+        if (!is_array($sections) || !array_is_list($sections)) {
+            throw new InvalidArgumentException('An ordered sections array is required.');
+        }
+        foreach ($sections as $section) {
+            if (!is_array($section)) throw new InvalidArgumentException('Every section must be an object.');
+        }
+
+        $id = (int)($draft['id'] ?? 0);
+        $saved = $id > 0 ? (new PdoArticleRepository($this->pdo))->getArticleById($id) : null;
+        $article = array_intersect_key($draft, array_flip([
+            'type', 'title', 'slug', 'dek', 'kicker', 'meta_description',
+            'hero_asset_id', 'hero_inset_asset_id', 'hero_mobile_asset_id', 'hero_inset_positions', 'cta_overrides',
+        ]));
+        $article['id'] = $id ?: null;
+        $article['title'] ??= '';
+        $article['status'] = $saved['status'] ?? 'draft';
+        $article['published_at'] = $saved['published_at'] ?? null;
+
+        $playlistId = (int)($draft['source_playlist_id'] ?? 0);
+        $playlist = $playlistId > 0 ? (new PdoPlaylistRepository($this->pdo))->getAdminRowById($playlistId) : null;
+        $tags = is_array($draft['tags'] ?? null) ? $draft['tags'] : [];
+        return $this->assemble($article, $sections, $tags, $playlist ? [$playlist] : []);
+    }
+
+    private function assemble(array $article, array $sections, array $tags, ?array $previewSources = null): array
+    {
+        $isPreview = $previewSources !== null;
         $photoMap = $this->loadPhotos($article, $sections);
         // The displayed caption comes from the PHOTOS-owned description, not article_sections.caption.
         foreach ($sections as &$section) {
             $photoId = (int)($section['asset_id'] ?? 0);
-            if ($photoId > 0) $section['caption'] = $photoMap[$photoId]['caption'] ?? '';
+            if ($photoId > 0 && (!$isPreview || !array_key_exists('caption', $section))) {
+                $section['caption'] = $photoMap[$photoId]['caption'] ?? '';
+            }
         }
         unset($section);
 
@@ -45,8 +82,13 @@ class PublicArticleService
         // Only palettes referenced by this authorized article are exposed.
         $paletteService = null;
         $paletteCache = [];
+        $hasInspiration = false;
         foreach ($sections as &$section) {
             $section['asset'] = $this->photoFor($photoMap, $section['asset_id'] ?? null);
+            if (in_array($section['kind'] ?? '', ['image', 'image_text'], true) && !empty($section['asset_id'])) {
+                $hasInspiration = $hasInspiration || ($section['asset']['source_type'] ?? '') === 'art'
+                    || preg_match('/^(?:the\s+)?inspiration$/iD', trim((string)($section['heading'] ?? '')));
+            }
             if (($section['kind'] ?? '') !== 'palette_link') continue;
             $paletteId = (int)($section['palette_id'] ?? 0);
             if ($paletteId <= 0) continue;
@@ -59,17 +101,14 @@ class PublicArticleService
         unset($section);
 
         return [
-            'status' => 200,
-            'item' => [
-                'article' => $article,
-                'tags' => $tags,
-                'hero' => $hero,
-                'hero_inset' => $heroInset,
-                'hero_mobile' => $heroMobile,
-                'sections' => $sections,
-                'ctas' => $this->resolveCtas($article),
-                'metadata' => ArticleHtmlService::metadata(['article' => $article, 'hero' => $hero]),
-            ],
+            'article' => $article,
+            'tags' => $tags,
+            'hero' => $hero,
+            'hero_inset' => $heroInset,
+            'hero_mobile' => $heroMobile,
+            'sections' => $hasInspiration && $paletteCache ? ArticleArtworkPalette::compose($sections) : $sections,
+            'ctas' => $this->resolveCtas($article, $previewSources),
+            'metadata' => ArticleHtmlService::metadata(['article' => $article, 'hero' => $hero], $isPreview),
         ];
     }
 
@@ -85,13 +124,10 @@ class PublicArticleService
         $ids = array_values(array_unique(array_filter($ids)));
         if (!$ids) return [];
 
-        $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->pdo->prepare("SELECT photo_library_id, rel_path, title, alt_text, updated_at FROM photo_library WHERE photo_library_id IN ($placeholders)");
-        $stmt->execute($ids);
-
         $map = [];
         $editorial = (new \App\PHOTOS\Services\PhotoEditorialService($this->pdo))->getMany($ids);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $photos = new \App\PHOTOS\Repos\PdoPhotoLibraryRepository($this->pdo);
+        foreach ($photos->findManyByIds($ids) as $row) {
             $photoId = (int)$row['photo_library_id'];
             $description = trim((string)($editorial[$photoId]['photo_description'] ?? ''));
             $caption = $description !== '' ? $description : (string)($row['alt_text'] ?? '');
@@ -107,6 +143,7 @@ class PublicArticleService
                 'photo_library_id' => $photoId,
                 'rel_path' => $row['rel_path'],
                 'title' => $row['title'],
+                'source_type' => $row['source_type'] ?? null,
                 'caption' => $caption,
                 'alt_text' => $caption,
                 'updated_at' => $row['updated_at'] ?? null,
@@ -121,7 +158,7 @@ class PublicArticleService
         return $id ? ($photoMap[(int)$id] ?? null) : null;
     }
 
-    private function resolveCtas(array $article): array
+    private function resolveCtas(array $article, ?array $sources = null): array
     {
         $overrides = [];
         if (!empty($article['cta_overrides'])) {
@@ -131,7 +168,7 @@ class PublicArticleService
 
         $ctaIds = $overrides['_cta_ids'] ?? [];
         $ctaIds = is_array($ctaIds) ? array_values(array_filter(array_map('intval', $ctaIds))) : [];
-        $sources = (new PdoPlaylistRepository($this->pdo))->findArticleSources((int)$article['id']);
+        $sources ??= (new PdoPlaylistRepository($this->pdo))->findArticleSources((int)$article['id']);
         $isArtwork = in_array('artwork', array_column($sources, 'editorial_type'), true);
         $ctaRepo = new PdoCtaRepository($this->pdo);
         // A saved CTA page wins; zero explicitly disables CTAs. Older articles

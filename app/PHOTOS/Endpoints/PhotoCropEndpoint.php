@@ -20,8 +20,9 @@ use Throwable;
  * GET  ?action=presets
  * GET  ?action=get&photo_library_id=123&crop_type=swatch
  * POST {"action":"save","photo_library_id":123,"crop_type":"swatch",
- *       "crop_x":0.1,"crop_y":0,"crop_width":0.8,"crop_height":1}
+ *       "crop_x":0.1,"crop_y":0,"crop_width":0.8,"crop_height":1,"use_for_playlist":true}
  * POST {"action":"reset","photo_library_id":123,"crop_type":"swatch"}
+ * POST {"action":"use_original","photo_library_id":123,"use_for_playlist":true}
  *
  * Original image dimensions are measured on the server, never supplied by a caller.
  */
@@ -30,6 +31,7 @@ final class PhotoCropEndpoint
     public static function handle(PDO $pdo, string $documentRoot): void
     {
         header('Content-Type: application/json; charset=UTF-8');
+        $writeStarted = false;
         try {
             $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
             if (!in_array($method, ['GET', 'POST'], true)) {
@@ -43,7 +45,8 @@ final class PhotoCropEndpoint
                 throw new InvalidArgumentException('Invalid JSON body.');
             }
             $action = trim((string)($data['action'] ?? ($method === 'GET' ? 'get' : 'save')));
-            $service = new PhotoCropService(new PdoPhotoCropRepository($pdo));
+            $repository = new PdoPhotoCropRepository($pdo);
+            $service = new PhotoCropService($repository);
 
             if ($method === 'GET' && $action === 'presets') {
                 self::respond(['ok' => true, 'default_type' => \App\PHOTOS\Config\PhotoCropPresets::DEFAULT_TYPE,
@@ -51,7 +54,7 @@ final class PhotoCropEndpoint
                 return;
             }
             if ($method === 'GET' && $action !== 'get'
-                || $method === 'POST' && !in_array($action, ['save', 'reset'], true)) {
+                || $method === 'POST' && !in_array($action, ['save', 'reset', 'use_original'], true)) {
                 throw new InvalidArgumentException('Unsupported crop action.');
             }
 
@@ -61,17 +64,33 @@ final class PhotoCropEndpoint
                 throw new InvalidArgumentException('Valid photo_library_id is required.');
             }
             $type = trim((string)($data['crop_type'] ?? \App\PHOTOS\Config\PhotoCropPresets::DEFAULT_TYPE));
-            $service->preset($type);
+            if ($action !== 'use_original') $service->preset($type);
 
-            $photo = (new PdoPhotoLibraryRepository($pdo))->findById((int)$id);
+            $photo = (new PdoPhotoLibraryRepository($pdo))->findThumbnailSource((int)$id);
             if (!$photo) {
                 self::respond(['ok' => false, 'error' => 'Photo not found'], 404);
                 return;
             }
 
-            if ($method === 'POST' && $action === 'reset') {
-                $service->resetCrop((int)$id, $type);
+            if ($action === 'reset' || $action === 'use_original') {
+                if ($action === 'use_original' && ($data['use_for_playlist'] ?? false) !== true) {
+                    throw new InvalidArgumentException('Check Use For Playlist before saving the original framing.');
+                }
+                $pdo->beginTransaction();
+                $writeStarted = true;
+                $repository->lockPhoto((int)$id, (string)$photo['rel_path']);
+                if ($action === 'use_original') {
+                    $repository->clearPlaylistUse((int)$id);
+                } else {
+                    $service->resetCrop((int)$id, $type);
+                }
+                $pdo->commit();
+                $writeStarted = false;
                 \App\PHOTOS\Services\PhotoThumbnailService::invalidate((int)$id, $documentRoot);
+                if ($action === 'use_original') {
+                    self::respond(['ok' => true, 'photo_library_id' => (int)$id, 'crop_type' => 'original']);
+                    return;
+                }
                 // No crop row => caller uses centered default, without a DB insert.
                 self::respond(['ok' => true, 'photo_library_id' => (int)$id,
                     'crop_type' => $type, 'is_custom' => false, 'reset' => true]);
@@ -96,7 +115,19 @@ final class PhotoCropEndpoint
                 foreach (['crop_x', 'crop_y', 'crop_width', 'crop_height'] as $key) {
                     $crop[$key] = $data[$key] ?? null;
                 }
+                if (array_key_exists('use_for_playlist', $data) && !is_bool($data['use_for_playlist'])) {
+                    throw new InvalidArgumentException('Use For Playlist must be true or false.');
+                }
+                $pdo->beginTransaction();
+                $writeStarted = true;
+                $repository->lockPhoto((int)$id, (string)$photo['rel_path']);
                 $result = $service->saveCrop((int)$id, $type, $crop, $width, $height);
+                if (isset($data['use_for_playlist'])) {
+                    $repository->setPlaylistUse((int)$id, $type, $data['use_for_playlist']);
+                    $result['use_for_playlist'] = $data['use_for_playlist'];
+                }
+                $pdo->commit();
+                $writeStarted = false;
                 \App\PHOTOS\Services\PhotoThumbnailService::invalidate((int)$id, $documentRoot);
             } else {
                 $result = $service->getCrop((int)$id, $width, $height, $type);
@@ -109,6 +140,8 @@ final class PhotoCropEndpoint
         } catch (Throwable $e) {
             error_log('PHOTOS crop endpoint: ' . $e->getMessage());
             self::respond(['ok' => false, 'error' => 'Photo crop request failed'], 500);
+        } finally {
+            if ($writeStarted && $pdo->inTransaction()) $pdo->rollBack();
         }
     }
 

@@ -29,11 +29,13 @@ try {
   assert((await res.text()).includes('Private fixture'));
   res = await post('/publication',{article_id:1,action:'publish'},cookie);
   assert.equal(res.status,200); const first = (await res.json()).item.published_at;
-  res = await fetch(`${origin}/articles/1?src=test`);
+  res = await fetch(`${origin}/articles/fixture?src=sas`);
   assert.equal(res.status,200); const html = await res.text();
   assert(html.includes('<title>Private fixture</title>'));
   assert(html.includes('content="Fixture SEO"'));
-  assert(html.includes('href="https://colorfix.terrymarr.com/articles/1"'));
+  assert(html.includes('href="https://colorfix.terrymarr.com/articles/fixture"'));
+  assert(html.includes('property="og:title" content="Private fixture"'));
+  assert(html.includes('property="og:description" content="Fixture SEO"'));
   assert(html.includes('content="index,follow"'));
   res = await fetch(`${origin}/api/v2/articles/list.php`);
   assert.equal(res.status,200); assert.equal((await res.json()).items[0].title,'Private fixture');

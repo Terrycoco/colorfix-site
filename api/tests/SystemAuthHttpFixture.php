@@ -33,6 +33,16 @@ if ($route === '/public-catalog') {
 if ($route === '/protected') {
     AdminHttp::respond(['ok' => true, 'user' => AdminGuard::requireAdmin($pdo)]);
 }
+if ($route === '/pinterest-oauth-start') {
+    AdminGuard::requireAdmin($pdo);
+    \App\PUB\Endpoints\PinterestOAuthStartEndpoint::handle($pdo);
+    exit;
+}
+if ($route === '/pinterest-oauth-callback') {
+    AdminGuard::requireOAuthCallback($pdo);
+    \App\PUB\Endpoints\PinterestOAuthCallbackEndpoint::handle($pdo);
+    exit;
+}
 if ($route === '/slow-protected') {
     AdminGuard::requireAdmin($pdo);
     header('Content-Type: text/plain');

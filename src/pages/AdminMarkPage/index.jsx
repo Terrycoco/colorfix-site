@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AdminMasterDetail,
   AdminListPane,
@@ -14,7 +15,17 @@ import MarkAnalysisPage from './MarkAnalysisPage.jsx';
 
 /** MARK's navigation shell. Other sections will be added as they are built. */
 export default function AdminMarkPage() {
-  const [section, setSection] = useState('audiences');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [handoff, setHandoff] = useState(() => location.state?.markSelection
+    ? { selection: location.state.markSelection, exportMode: 'full' } : null);
+  const [section, setSection] = useState(location.state?.articleHandoff || location.state?.section === 'analysis' ? 'analysis' : 'audiences');
+  useEffect(() => {
+    if (!location.state?.articleHandoff) return;
+    setHandoff(location.state.articleHandoff);
+    setSection('analysis');
+    navigate('/admin/mark', { replace: true, state: { section: 'analysis' } });
+  }, [location.state, navigate]);
   // Imported AI copy belongs to the MARK workspace, not a disposable tab view.
   const [analysisDraft, setAnalysisDraft] = useState(null);
   const promptCopyRef = useRef(null);
@@ -87,6 +98,7 @@ export default function AdminMarkPage() {
           <div style={{ display: section === 'analysis' ? 'block' : 'none' }}>
             <MarkAnalysisPage
               active={section === 'analysis'}
+              handoff={handoff}
               draft={analysisDraft}
               setDraft={setAnalysisDraft}
               saveActionRef={analysisSaveRef}
